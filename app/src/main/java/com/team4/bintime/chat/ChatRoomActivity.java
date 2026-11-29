@@ -512,9 +512,7 @@ public class ChatRoomActivity extends AppCompatActivity {
      * 아직 반영되지 않은 경우(BT-038 1분 주기)는 매칭 종료 대신 잠시 기다리라고 안내한다.
      */
     private void showLeaveBlocked() {
-        long now = repository.nowMillis();
-        boolean waitingAutoEnd = !room.appointments.isEmpty() && room.appointments.stream()
-                .filter(a -> a.status == MatchAppointment.Status.ACTIVE).allMatch(a -> a.endAtMillis() <= now);
+        boolean waitingAutoEnd = ChatLeaveNotice.waitingAutoEnd(room.appointments, repository.nowMillis());
         ChatNoticeDialog.show(getSupportFragmentManager(), TAG_LEAVE_BLOCKED,
                 getString(R.string.chat_leave_blocked_title),
                 getString(waitingAutoEnd ? R.string.chat_leave_ending_message : R.string.chat_leave_blocked_message),
