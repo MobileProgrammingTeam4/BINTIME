@@ -72,6 +72,9 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_DA
     expect((await db.doc(`chatRoomLinks/${first}`).get()).data()).toMatchObject({ participantUids: ["u1"], archived: true, chatReady: false, pairId });
     const pair = (await db.doc(`chatPairs/${pairId}`).get()).data()!;
     expect(pair).toMatchObject({ stateRevision: 1, roomStateOwner: null, roomStateLeaseUntil: null });
+    // 정상 완료면 복구 작업은 DONE 이고 스케줄러 조회 대상(nextAttemptAt)에서 빠진다. 앱은 작업 기록을 읽지 못한다.
+    expect((await db.doc(`chatLeaveJobs/${first}_u0`).get()).data()).toMatchObject({ roomId: first, uid: "u0", pairId, status: "DONE", nextAttemptAt: null });
+    await assertFails(getDoc(doc(env.authenticatedContext("u0").firestore(), "chatLeaveJobs", `${first}_u0`)));
 
     // Rules: 나간 사람은 읽기·쓰기 모두 거부, 남은 사람은 읽기만.
     await assertFails(read("u0"));
@@ -142,6 +145,104 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_DA
     expect(Object.keys(await val(`chatRooms/${first}/members`)).sort()).toEqual(["u0", "u1"]);
     await leaver().leave(first, "u0");
     expect(Object.keys(await val(`chatRooms/${first}/members`))).toEqual(["u1"]);
+  });
+
+  // 유빈님 리뷰: RTDB 반영 성공 → chatRoomLinks 갱신 실패. 내 목록은 이미 hidden 이라 앱에서 다시 부를 수 없으므로 서버가 복구한다.
+  type TxFn = Parameters<typeof db.runTransaction>[0];
+  /** 지정한 순번의 runTransaction 만 실패시키는 Firestore. 1: claim, 2: chatRoomLinks 마무리, 3: lease 해제·복구 예약. */
+  const failingTransactions = (fails: (call: number) => boolean) => {
+    let calls = 0;
+    return new Proxy(db, { get(target, prop) {
+      if (prop === "runTransaction") return (fn: TxFn) => (fails(++calls) ? Promise.reject(new Error("firestore down")) : target.runTransaction(fn));
+      const value = Reflect.get(target, prop);
+      return typeof value === "function" ? value.bind(target) : value;
+    } });
+  };
+  const leaverWith = (firestore: typeof db) => new ChatLeaveService(firestore, rtdb, () => new Date(clock));
+  const scheduler = (at: number) => new MatchEndService(db, new RoomStateService(db, rtdb, () => new Date(at)), () => new Date(at));
+  const linkDoc = async () => (await db.doc(`chatRoomLinks/${first}`).get()).data()!;
+
+  it("RTDB 반영 성공 → Firestore 갱신 실패 → 스케줄러(maintainMatches)가 chatRoomLinks 를 마저 갱신한다", async () => {
+    await seed(first);
+    await expect(leaverWith(failingTransactions(n => n === 2)).leave(first, "u0")).rejects.toMatchObject(reason("RETRY_LATER"));
+
+    // RTDB 는 나간 상태, Firestore 는 아직 참여자로 남은 어긋난 상태. lease 는 풀리고 복구 작업이 10초 뒤로 예약된다.
+    expect(Object.keys(await val(`chatRooms/${first}/members`))).toEqual(["u1"]);
+    expect(await val(`userChatRooms/u0/${first}/hidden`)).toBe(true);
+    expect(await linkDoc()).toMatchObject({ participantUids: ["u0", "u1"], chatReady: true, archived: false });
+    expect((await db.doc(`chatPairs/${pairId}`).get()).get("roomStateOwner")).toBeNull();
+    const job = (await db.doc(`chatLeaveJobs/${first}_u0`).get()).data()!;
+    expect(job).toMatchObject({ status: "PENDING", uid: "u0", roomId: first });
+    expect(job.nextAttemptAt.toMillis()).toBe(clock + 10_000);
+
+    // 예정 시각 전에는 건드리지 않는다.
+    await scheduler(clock + 5_000).runBatch();
+    expect((await linkDoc()).participantUids).toEqual(["u0", "u1"]);
+
+    // 앱 재호출 없이 1분 주기 스케줄러가 복구한다.
+    await scheduler(clock + 60_000).runBatch();
+    expect(await linkDoc()).toMatchObject({ participantUids: ["u1"], archived: true, chatReady: false, pairId });
+    expect((await db.doc(`chatLeaveJobs/${first}_u0`).get()).data()).toMatchObject({ status: "DONE", nextAttemptAt: null });
+    await assertFails(getDoc(doc(env.authenticatedContext("u0").firestore(), "chatRoomLinks", first)));
+    await assertSucceeds(getDoc(doc(env.authenticatedContext("u1").firestore(), "chatRoomLinks", first)));
+    // 다시 돌려도 같은 결과(멱등), RTDB 도 그대로.
+    await scheduler(clock + 120_000).runBatch();
+    expect(Object.keys(await val(`chatRooms/${first}/members`))).toEqual(["u1"]);
+    expect((await linkDoc()).participantUids).toEqual(["u1"]);
+  });
+
+  it("lease 해제·복구 예약까지 실패해도 claim 때 정한 시각(lease 만료)에 복구된다", async () => {
+    await seed(first);
+    await expect(leaverWith(failingTransactions(n => n >= 2)).leave(first, "u0")).rejects.toMatchObject(reason("RETRY_LATER"));
+    expect((await db.doc(`chatLeaveJobs/${first}_u0`).get()).get("nextAttemptAt").toMillis()).toBe(clock + 120_000);
+    await scheduler(clock + 60_000).runBatch();
+    expect((await linkDoc()).participantUids).toEqual(["u0", "u1"]);
+    await scheduler(clock + 120_000).runBatch();
+    expect(await linkDoc()).toMatchObject({ participantUids: ["u1"], archived: true, chatReady: false });
+  });
+
+  it("복구 전에 상대가 나가도 참여자 목록을 덮어쓰지 않는다(둘 다 빠짐)", async () => {
+    await seed(first);
+    await expect(leaverWith(failingTransactions(n => n === 2)).leave(first, "u0")).rejects.toMatchObject(reason("RETRY_LATER"));
+    await leaver().leave(first, "u1");
+    expect((await linkDoc()).participantUids).toEqual(["u0"]);
+    await scheduler(clock + 60_000).runBatch();
+    expect((await linkDoc()).participantUids).toEqual([]);
+    expect(await val(`chatRooms/${first}/members`)).toBeNull();
+  });
+
+  it("RTDB 반영 자체가 실패했으면 복구가 대신 나가지 않고 작업만 취소한다. 다시 부르면 정상 처리된다", async () => {
+    await seed(first);
+    const failing = { ref: (path?: string) => path === undefined ? { update: async () => { throw new Error("rtdb down"); } } : rtdb.ref(path) } as unknown as Database;
+    await expect(leaver(failing).leave(first, "u0")).rejects.toMatchObject(reason("RETRY_LATER"));
+    await scheduler(clock + 60_000).runBatch();
+    expect((await db.doc(`chatLeaveJobs/${first}_u0`).get()).data()).toMatchObject({ status: "CANCELED", nextAttemptAt: null });
+    expect(Object.keys(await val(`chatRooms/${first}/members`)).sort()).toEqual(["u0", "u1"]);
+    expect(await val(`userChatRooms/u0/${first}/hidden`)).toBe(false);
+    expect(await linkDoc()).toMatchObject({ participantUids: ["u0", "u1"], chatReady: true, archived: false });
+
+    await leaver().leave(first, "u0");
+    expect((await db.doc(`chatLeaveJobs/${first}_u0`).get()).get("status")).toBe("DONE");
+    expect((await linkDoc()).participantUids).toEqual(["u1"]);
+  });
+
+  it("복구가 작업을 읽은 뒤 사용자가 다시 불러 작업이 새로 잡히면(새 owner·미래 시각) 그 작업을 건드리지 않는다", async () => {
+    await seed(first);
+    const jobRef = db.doc(`chatLeaveJobs/${first}_u0`);
+    await jobRef.set({ roomId: first, uid: "u0", pairId, status: "PENDING", owner: "old", nextAttemptAt: Timestamp.fromMillis(clock) });
+    // RTDB 상태를 읽는 사이 새 호출이 작업을 덮어쓴 상황.
+    const racing = { ref: (path?: string) => {
+      const ref = rtdb.ref(path);
+      if (path !== `chatRooms/${first}/members/u0`) return ref;
+      return { get: async () => {
+        const value = await ref.get();
+        await jobRef.set({ owner: "new", nextAttemptAt: Timestamp.fromMillis(clock + 120_000) }, { merge: true });
+        return value;
+      } };
+    } } as unknown as Database;
+    expect(await new ChatLeaveService(db, racing, () => new Date(clock + 1_000)).retryBatch()).toMatchObject({ skipped: 1, canceled: 0, done: 0 });
+    expect((await jobRef.get()).data()).toMatchObject({ status: "PENDING", owner: "new" });
+    expect(Object.keys(await val(`chatRooms/${first}/members`)).sort()).toEqual(["u0", "u1"]);
   });
 
   it("나간 뒤 같은 두 사람의 다음 약속은 새 방으로 연결되고, 이전 방은 남은 사람에게 보관 상태로 남는다", async () => {
