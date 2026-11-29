@@ -265,6 +265,8 @@ cd functions && npm ci && npm run build
 firebase emulators:start
 ```
 
+- Android 기기 테스트(`connectedDebugAndroidTest`)는 앱 시작 전에 Mock·로컬 에뮬레이터 모드를 고르며 `FirebaseApp.delete()`로 모드를 바꾸지 않습니다. 실행 방법과 개인 기기 주의는 [`docs/DEVICE-TESTS.md`](./docs/DEVICE-TESTS.md)를 따릅니다.
+
 빌드 불가/테스트 미실행/권한 없음은 숨기지 않습니다. 실제로 수행하지 않은 테스트를 통과로 기재하지 않습니다.
 
 ## 9. GitHub Issues·PR·Actions 협업

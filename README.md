@@ -240,6 +240,8 @@ npm ci
 npm run build
 ```
 
+Android 기기 테스트(`connectedDebugAndroidTest`)의 Mock·로컬 에뮬레이터 모드 선택, 실행 방법, 개인 폰에서 앱 데이터를 지우지 않고 실행하는 방법은 [`docs/DEVICE-TESTS.md`](./docs/DEVICE-TESTS.md)를 따릅니다.
+
 프로젝트 패키지명 `com.bintime.app`, minSdk API 26은 초기 논의의 **기본안**일 뿐입니다. 실제 `build.gradle(.kts)` 및 Manifest가 다르면 저장소 설정을 우선합니다. Gemini의 정확한 모델 식별자 역시 **현재 사용 가능한 API·계정 환경에서 검증한 뒤** 서버 설정으로 지정합니다.
 
 ### 환경 변수와 보안
