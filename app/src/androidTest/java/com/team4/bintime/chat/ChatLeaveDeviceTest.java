@@ -17,7 +17,6 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
-import com.google.firebase.FirebaseApp;
 import com.team4.bintime.MainActivity;
 import com.team4.bintime.R;
 import com.team4.bintime.auth.AuthRepositories;
@@ -29,11 +28,10 @@ import org.junit.runner.RunWith;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Method;
-import java.util.ArrayList;
 
 /**
  * BT-043 Mock 전용 화면 확인. 진행 중 방의 나가기 차단 안내와, 종료된 방을 나간 뒤 목록에서 사라지는 것을 본다.
- * 테스트 프로세스의 FirebaseApp 을 지워 운영 호출이 없다. 스크린샷은 앱 외부 파일 폴더의 leave-qa 에 저장한다.
+ * Mock 모드(FirebaseApp 없음, BinTimeTestRunner)라 운영 호출이 없다. 스크린샷은 앱 외부 파일 폴더의 leave-qa 에 저장한다.
  */
 @RunWith(AndroidJUnit4.class)
 public class ChatLeaveDeviceTest {
@@ -41,7 +39,7 @@ public class ChatLeaveDeviceTest {
 
     @Before public void mockOnly() {
         context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        for (FirebaseApp app : new ArrayList<>(FirebaseApp.getApps(context))) app.delete();
+        // Mock 모드는 BinTimeTestRunner 가 앱 시작 전에 고른다(FirebaseApp 을 만들지 않음). delete() 로 지우지 않는다.
         assertFalse(AuthRepositories.isFirebaseEnabled(context));
     }
 
