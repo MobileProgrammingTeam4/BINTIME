@@ -145,14 +145,15 @@ Realtime Database
 chatRooms/{chatRoomId}/members/{uid}
 chatRooms/{chatRoomId}/messages/{messageId}
 chatRooms/{chatRoomId}/control: {chatReady, writable, archived}
-userChatRooms/{uid}/{chatRoomId}: {..., chatReady, archived, hidden, linkedAt}
+chatRooms/{chatRoomId}/blocks/{blockerUid}: true
+userChatRooms/{uid}/{chatRoomId}: {..., chatReady, archived, hidden, linkedAt, blockedByMe, sendDisabled}
 ```
 
 - `uid`는 Firebase Auth UID입니다. 영업/민감 데이터는 클라이언트 소유권 규칙과 서버 검증으로 보호합니다.
 - `dayOfWeek`: 월=1 ~ 일=7, `startMinute/endMinute`: 자정부터 지난 정수 분, **`meetingDate`: `YYYY-MM-DD`**, 시간대는 `Asia/Seoul` 기준으로 통일합니다.
 - 공강 계산의 입력 버전(`timetables.revision`)과 파생 결과(`availability.sourceRevision`)를 비교해 오래된 공강으로 매칭하지 않습니다.
 - `timetables/{uid}.freeCells`는 월~일 7개의 48비트 정수로 선택 원본을 보존합니다. 수업 변경은 `revision`을 증가시키고 공강 선택만 변경할 때는 유지합니다. `semester`는 없거나 null일 수 있습니다. `availability.slots`는 연속 칸을 병합한 60분 이상 구간이며, 서버는 원본 선택·수업·revision과 일치하는지 다시 검증합니다.
-- 매칭 검색은 `searchMatches()` Callable이 저장된 `matchSettings/{uid}`로 판정합니다. 지금 겹치는 공강, 없으면 가장 가까운 미래 공강 **하나**를 기준으로 양측 ON·검색자가 고른 최소 겹침·목적·차단을 확인하고, 상대 UID(`candidateId`)와 겹침 시간·목적만 돌려줍니다. 이름·사진은 앱이 `publicProfiles`에서 읽습니다. 상세 계약은 [`docs/BT-017.md`](./docs/BT-017.md)를 따릅니다.
+- 매칭 검색은 `searchMatches()` Callable이 저장된 `matchSettings/{uid}`로 판정합니다. 지금 겹치는 공강, 없으면 가장 가까운 미래 공강 **하나**를 기준으로 양측 ON·검색자가 고른 최소 겹침·목적·차단을 확인하고, 상대 UID(`candidateId`)와 겹침 시간·목적만 돌려줍니다. 후보마다 그 시간에 여는 검증된 교내 장소 하나와 개수(`placeName`·`placeCount`)도 붙이며, AI를 쓰지 않고 두 사람의 수업 건물도 쓰지 않습니다(프로필 상세에 "추천 장소: ○○ 외 N곳"). 이름·사진은 앱이 `publicProfiles`에서 읽습니다. 상세 계약은 [`docs/BT-017.md`](./docs/BT-017.md)를 따릅니다.
 - AI 매칭률(BT-027)은 검색 서버가 조건을 통과한 상위 5명에게만 Gemini 점수·추천 이유를 붙이고, 실패하면 점수 없이 결과를 돌려줍니다. 자기소개의 연락처(이메일·전화번호·링크)는 지우고 보냅니다. 앱은 Gemini를 직접 부르지 않습니다. 상세는 [`docs/BT-027.md`](./docs/BT-027.md)를 따릅니다.
 - AI 추천순(BT-028)은 점수가 붙은 후보를 점수 높은 순으로 앞에 두고, 같은 입력이면 24시간 동안 서버 전용 `matchScores` 캐시를 써서 Gemini를 다시 부르지 않습니다. 상세는 [`docs/BT-028.md`](./docs/BT-028.md)를 따릅니다.
 - AI 평가 품질·비용(BT-049)은 점수 기준·예시를 프롬프트에 고정하고, 입력에 근거가 없는 추천 이유는 서버가 빼며, 같은 평가가 동시에 오거나 앱이 같은 조건으로 검색을 겹쳐 부르면 Gemini를 한 번만 부릅니다. 상세는 [`docs/BT-049.md`](./docs/BT-049.md)를 따릅니다.
@@ -167,6 +168,8 @@ userChatRooms/{uid}/{chatRoomId}: {..., chatReady, archived, hidden, linkedAt}
 - `aiUsage/{uid}_{YYYY-MM-DD}`(BT-024)는 Gemini 게이트웨이의 사용자별 하루 호출 수입니다. 날짜는 `Asia/Seoul` 기준이며 **서버(Cloud Functions)만 쓰고 앱은 읽기·쓰기 모두 금지**합니다. 자세한 계약은 [`docs/BT-024.md`](./docs/BT-024.md)를 참고합니다.
 - RTDB 채팅(`chatRooms`, `userChatRooms`)의 접근 규칙은 `database.rules.json`(BT-021)입니다. 메시지는 방 멤버만 읽고 새로 쓸 수 있으며(`senderId === auth.uid`, 서버 시각, 본문 1~1000자, 수정·삭제 금지), 멤버·목록·나가기 상태는 서버만 씁니다. 자세한 계약과 에뮬레이터 사용법은 [`docs/BT-021.md`](./docs/BT-021.md)를 참고합니다.
 - `control`은 서버 전용 읽기·쓰기이며 Rules가 `writable/archived`로 전송을 판정합니다. 앱은 본인의 `userChatRooms.chatReady/archived`와 현재 참여자용 `chatRoomLinks`를 표시 상태로 사용합니다. 매칭이 ENDED여도 보관되지 않은 준비된 방은 계속 전송할 수 있습니다.
+- 차단(BT-046)은 `blockUser`/`unblockUser({targetUid})` Callable만 씁니다. 차단 기록 `users/{uid}/blockedUsers/{blockedUid}`는 본인만 읽고, 검색·요청 생성·수락은 양방향 차단 쌍을 제외합니다. 차단 시 두 사람 사이 대기 요청을 일반 거절·취소와 똑같이 정리하고(상대에게 차단 사실 비공개), 기존 채팅은 기록을 유지한 채 서버 전용 `chatRooms/{roomId}/blocks`로 새 메시지만 막습니다. 상세는 [`docs/BT-046.md`](./docs/BT-046.md)를 따릅니다.
+- 신고(BT-051)는 `submitReport` Callable만 저장하며, `reports` 기록은 신고자·대상을 포함한 일반 사용자에게 공개하지 않습니다. 같은 매칭은 한 번만 신고할 수 있고, '함께 차단'을 고르면 신고 뒤 차단까지 합니다. 상세는 [`docs/BT-051.md`](./docs/BT-051.md)를 따릅니다.
 
 더 구체적인 역할별 데이터·상태 변경 경계 및 AI 에이전트 작업 규칙은 [`AGENTS.md`](./AGENTS.md)를 참고하세요.
 
