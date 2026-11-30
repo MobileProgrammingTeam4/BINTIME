@@ -29,12 +29,15 @@ final class FirebaseRequestRepository implements RequestRepository {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private ListenerRegistration sentListener, receivedListener, matchesListener;
     private FirebaseAuth.AuthStateListener authListener;
-    private boolean sentReady, receivedReady, matchesReady, loading;
+    private boolean sentReady, receivedReady, loading;
+    private final RequestMatchLoad matchLoad = new RequestMatchLoad();
+    private final Set<String> invalidMatchIds = new HashSet<>();
     private String loadError;
     private int generation;
     private final Runnable loadTimeout = () -> {
-        if (loading && !listeners.isEmpty()) {
-            loadError = "서버에 연결하지 못했어요. 연결을 확인하고 다시 시도해주세요.";
+        if ((loading || matchLoad.loading) && !listeners.isEmpty()) {
+            if (loading) loadError = "서버에 연결하지 못했어요. 연결을 확인하고 다시 시도해주세요.";
+            if (matchLoad.loading) matchLoad.fail("매칭 상태에 연결하지 못했어요. 다시 시도해주세요.");
             loading = false;
             changed();
         }
@@ -80,6 +83,11 @@ final class FirebaseRequestRepository implements RequestRepository {
     }
     @Override public boolean isLoading() { return loading; }
     @Override public String error() { return loadError; }
+    @Override public boolean isLoading(Tab tab) { return matchLoad.isLoading(tab, loading); }
+    @Override public String error(Tab tab) { return matchLoad.error(tab, loadError); }
+    @Override public String matchError(String id) {
+        return invalidMatchIds.contains(id) ? "매칭 상태를 확인하지 못했어요. 다시 시도해주세요." : null;
+    }
     @Override public boolean isUpdating(String id) { return updating.contains(id); }
     @Override public void retry() { if (!listeners.isEmpty()) startListening(); }
 
@@ -186,7 +194,8 @@ final class FirebaseRequestRepository implements RequestRepository {
     private void startListening() {
         stopListening();
         if (!signedIn()) { items.clear(); loadError = "다시 로그인해주세요."; changed(); return; }
-        loading = true; loadError = null; sentReady = receivedReady = matchesReady = false;
+        loading = true; loadError = null; sentReady = receivedReady = false;
+        matchLoad.start(); invalidMatchIds.clear();
         changed();
         final int current = generation;
         authListener = auth -> {
@@ -203,23 +212,19 @@ final class FirebaseRequestRepository implements RequestRepository {
                 .addSnapshotListener(MetadataChanges.INCLUDE, (snapshot, error) -> {
                     if (current != generation || !signedIn()) return;
                     if (error != null) {
-                        matchesReady = false; loading = false;
-                        loadError = "매칭 상태를 불러오지 못했어요. 다시 시도해주세요."; changed(); return;
+                        matchLoad.fail("매칭 상태를 불러오지 못했어요. 다시 시도해주세요."); changed(); return;
                     }
                     if (snapshot == null) return;
-                    try {
-                        Map<String, MatchStatus> statuses = new HashMap<>();
-                        for (com.google.firebase.firestore.QueryDocumentSnapshot match : snapshot) {
-                            statuses.put(match.getId(), MatchStatus.valueOf(match.getString("status")));
-                        }
-                        items.replaceMatchStatuses(statuses);
-                        if (!snapshot.getMetadata().isFromCache()) matchesReady = true;
-                        completeLoadingIfReady();
-                        changed();
-                    } catch (RuntimeException invalid) {
-                        matchesReady = false; loading = false;
-                        loadError = "매칭 정보를 확인하지 못했어요. 다시 시도해주세요."; changed();
+                    Map<String, Object> values = new HashMap<>();
+                    for (com.google.firebase.firestore.QueryDocumentSnapshot match : snapshot) {
+                        values.put(match.getId(), match.get("status"));
                     }
+                    RequestMatchSnapshot parsed = RequestMatchSnapshot.parse(values);
+                    items.replaceMatchStatuses(parsed.statuses);
+                    invalidMatchIds.clear(); invalidMatchIds.addAll(parsed.invalidIds);
+                    if (!snapshot.getMetadata().isFromCache()) matchLoad.success();
+                    completeLoadingIfReady();
+                    changed();
                 });
         handler.postDelayed(loadTimeout, 10_000);
     }
@@ -259,9 +264,10 @@ final class FirebaseRequestRepository implements RequestRepository {
     }
 
     private void completeLoadingIfReady() {
-        if (sentReady && receivedReady && matchesReady) {
-            loading = false; loadError = null; handler.removeCallbacks(loadTimeout);
+        if (sentReady && receivedReady) {
+            loading = false; loadError = null;
         }
+        if (!loading && !matchLoad.loading) handler.removeCallbacks(loadTimeout);
     }
 
     private void stopListening() {
@@ -274,6 +280,7 @@ final class FirebaseRequestRepository implements RequestRepository {
         sentListener = receivedListener = matchesListener = null;
         authListener = null;
         loading = false;
+        matchLoad.success(); invalidMatchIds.clear();
     }
     private void changed() { for (Runnable listener : new ArrayList<>(listeners)) listener.run(); }
 }

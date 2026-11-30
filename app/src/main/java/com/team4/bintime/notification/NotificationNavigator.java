@@ -15,6 +15,7 @@ public final class NotificationNavigator {
     private NotificationNavigator() {}
     public static void open(MainActivity activity, String uid, String id) {
         if (uid == null || !uid.equals(AuthRepositories.get(activity).getCurrentUid()) || id == null || !id.matches("[a-f0-9]{64}")) return;
+        java.util.function.BooleanSupplier originalScreen = activity.currentNavigation();
         FirebaseFirestore.getInstance().collection("notifications").document(uid).collection("items").document(id).get()
                 .addOnSuccessListener(doc -> {
                     if (activity.isFinishing() || activity.isDestroyed() || !uid.equals(AuthRepositories.get(activity).getCurrentUid())) return;
@@ -27,7 +28,7 @@ public final class NotificationNavigator {
                     if (target == null) return;
                     // 후기 자격·작성 여부는 개별 약속으로 조회한다. 채팅방 연결은 필요하지 않다(#148).
                     if ("reviewWrite".equals(type) || "reviewReceived".equals(type)) {
-                        ReviewEntry.open(activity, target, null);
+                        if (originalScreen.getAsBoolean()) ReviewEntry.open(activity, target, null, originalScreen);
                         return;
                     }
                     // Resolve actual room ID from a match. A shared room may differ from the selected match ID.

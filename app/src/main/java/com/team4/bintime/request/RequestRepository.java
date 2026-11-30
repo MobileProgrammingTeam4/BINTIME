@@ -60,6 +60,10 @@ public interface RequestRepository {
     Registration observe(Runnable listener);
     boolean isLoading();
     String error();
+    default boolean isLoading(Tab tab) { return isLoading(); }
+    default String error(Tab tab) { return error(); }
+    /** 개별 매칭 상태 형식 오류. 다른 요청·매칭 카드는 계속 사용할 수 있다. */
+    default String matchError(String matchId) { return null; }
     void retry();
     boolean isUpdating(String requestId);
 

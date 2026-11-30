@@ -93,11 +93,11 @@ public final class RequestTabsController {
         LinearLayout cards = root.findViewById(R.id.requestCards);
         cards.removeAllViews();
         StateView empty = root.findViewById(R.id.requestState);
-        if (repository.error() != null) {
-            empty.showError(repository.error()).primary(fragment.getString(R.string.request_retry), v -> repository.retry());
+        if (repository.error(tab) != null) {
+            empty.showError(repository.error(tab)).primary(fragment.getString(R.string.request_retry), v -> repository.retry());
             return;
         }
-        if (repository.isLoading()) { empty.showLoading(); return; }
+        if (repository.isLoading(tab)) { empty.showLoading(); return; }
         for (MockRequestRepository.Item item : items) {
             View card = LayoutInflater.from(root.getContext()).inflate(R.layout.item_request_card, cards, false);
             bind(card, item);
@@ -155,9 +155,15 @@ public final class RequestTabsController {
         primary.setEnabled(!repository.isUpdating(item.id));
         primary.setVisibility(!item.sent && !completed ? View.VISIBLE : View.GONE);
         if (completed) {
+            if (repository.matchError(item.id) != null) {
+                secondary.setText(R.string.request_retry);
+                secondary.setOnClickListener(v -> repository.retry());
+                return;
+            }
             secondary.setText(ended ? R.string.request_review : R.string.request_chat);
             secondary.setOnClickListener(v -> {
-                if (ended) ReviewEntry.open(fragment.requireActivity(), item.id, reviewPartner(item, actual, profile));
+                if (ended) ReviewEntry.open(fragment.requireActivity(), item.id, reviewPartner(item, actual, profile),
+                        visit.current(() -> root.isShown() && canShowFeedback()));
                 else MatchChatNavigator.open((MainActivity) fragment.requireActivity(), item.id, v,
                         visit.current(() -> root.isShown() && canShowFeedback()));
             });
