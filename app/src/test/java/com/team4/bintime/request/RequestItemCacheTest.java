@@ -63,6 +63,41 @@ public class RequestItemCacheTest {
         assertNull(cache.get("received"));
     }
 
+    @Test public void matchStatusArrivingBeforeRequestsUsesEachMatchIdAndPreservesSnapshots() {
+        cache.replaceMatchStatuses(Map.of("first", MatchStatus.ENDED, "second", MatchStatus.ACTIVE));
+        Item first = item("first", true, Status.ACCEPTED), second = item("second", false, Status.ACCEPTED);
+        cache.replaceSnapshot(true, Map.of(first.id, first));
+        cache.replaceSnapshot(false, Map.of(second.id, second));
+        assertEquals(MatchStatus.ENDED, cache.get("first").matchStatus());
+        assertEquals(MatchStatus.ACTIVE, cache.get("second").matchStatus());
+        assertEquals("2026-11-13", first.meetingDate);
+        assertEquals(600, first.startMinute);
+        assertEquals(690, first.endMinute);
+        assertEquals("스터디", first.purpose);
+    }
+
+    @Test public void endedUpdatesExistingRequestAndSurvivesLaterRequestEvents() {
+        cache.applyResponse(item("request", true, Status.ACCEPTED));
+        cache.replaceMatchStatuses(Map.of("request", MatchStatus.ACTIVE));
+        assertEquals(MatchStatus.ACTIVE, cache.get("request").matchStatus());
+        cache.replaceMatchStatuses(Map.of("request", MatchStatus.ENDED));
+        cache.replaceSnapshot(true, Map.of("request", item("request", true, Status.ACCEPTED)));
+        cache.applyResponse(item("request", true, Status.ACCEPTED));
+        cache.replaceMatchStatuses(Map.of("request", MatchStatus.ACTIVE));
+        assertEquals(MatchStatus.ENDED, cache.get("request").matchStatus());
+    }
+
+    @Test public void missingMatchAndSignOutDoNotRetainAnotherSessionsStatus() {
+        cache.replaceMatchStatuses(Map.of("request", MatchStatus.ENDED));
+        cache.applyResponse(item("request", true, Status.ACCEPTED));
+        cache.replaceMatchStatuses(Map.of());
+        assertNull(cache.get("request").matchStatus());
+        cache.replaceMatchStatuses(Map.of("request", MatchStatus.ENDED));
+        cache.clear();
+        cache.applyResponse(item("request", true, Status.ACCEPTED));
+        assertNull(cache.get("request").matchStatus());
+    }
+
     private long pendingSentCount() {
         return cache.values().stream().filter(i -> i.sent && i.status() == Status.PENDING).count();
     }

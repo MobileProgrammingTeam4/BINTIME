@@ -17,7 +17,6 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
-import com.google.firebase.FirebaseApp;
 import com.team4.bintime.R;
 import com.team4.bintime.auth.AuthRepositories;
 import com.team4.bintime.chat.ChatRoom;
@@ -31,10 +30,9 @@ import org.junit.runner.RunWith;
 
 import java.io.File;
 import java.io.FileOutputStream;
-import java.util.ArrayList;
 
 /**
- * BT-046 차단 목록·해제와 채팅 차단 표시 (Figma 117:1906). Mock 전용(FirebaseApp 제거)이라 운영 호출이 없다.
+ * BT-046 차단 목록·해제와 채팅 차단 표시 (Figma 117:1906). Mock 전용: BinTimeTestRunner 가 앱 시작 전에 Mock 모드(FirebaseApp 없음)로 띄우므로 운영 호출이 없다(#149).
  * 실제 차단·검색 제외·전송 거부는 functions/emulator-tests/block.test.ts 가 검증한다.
  * 스크린샷: /sdcard/Android/data/com.team4.bintime/files/block-qa/
  */
@@ -53,7 +51,6 @@ public class BlockedUsersDeviceTest {
     @Before
     public void mockOnly() {
         context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        for (FirebaseApp app : new ArrayList<>(FirebaseApp.getApps(context))) app.delete();
         assertFalse(AuthRepositories.isFirebaseEnabled(context));
         MockProfileRepository profiles = MockProfileRepository.shared();
         profiles.putPublicProfile(profile("qa-junho", "박준호", "전자공학과", "3학년"));

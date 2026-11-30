@@ -5,8 +5,11 @@ import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
+import androidx.lifecycle.Lifecycle;
+import androidx.lifecycle.LifecycleOwner;
 
 import com.team4.bintime.R;
+import com.team4.bintime.auth.AuthRepositories;
 import com.team4.bintime.chat.PartnerSummary;
 import com.team4.bintime.model.MatchFilter;
 import com.team4.bintime.profile.ProfileRepositories;
@@ -19,6 +22,7 @@ import java.time.format.DateTimeParseException;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 /**
  * 채팅 밖(완료된 매칭 탭·알림 목록, D 화면)에서 개별 matchId 의 후기를 여는 진입점(BT-044).
@@ -41,6 +45,15 @@ public final class ReviewEntry {
     private ReviewEntry() {}
 
     public static void open(Activity activity, String matchId, @Nullable PartnerSummary partner) {
+        open(activity, matchId, partner, () -> true);
+    }
+
+    /** stillShowing은 최초 클릭한 탭 방문을 캡처해야 한다. 기존 3인자 호출은 Activity 활성 상태를 검사한다. */
+    public static void open(Activity activity, String matchId, @Nullable PartnerSummary partner, BooleanSupplier stillShowing) {
+        ReviewEntryGuard guard = new ReviewEntryGuard(() -> AuthRepositories.get(activity).getCurrentUid(),
+                () -> !activity.isFinishing() && !activity.isDestroyed()
+                        && (!(activity instanceof LifecycleOwner) || ((LifecycleOwner) activity).getLifecycle()
+                        .getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) && stillShowing.getAsBoolean());
         if (matchId == null || matchId.isEmpty()) {
             toast(activity, R.string.review_missing);
             return;
@@ -49,6 +62,7 @@ public final class ReviewEntry {
         ReviewRepositories.get(activity).loadMatchReview(matchId, new ReviewRepository.MatchReviewCallback() {
             @Override
             public void onResult(MatchReview review) {
+                if (!guard.allows()) { pending.remove(matchId); return; }
                 Destination destination = decide(review);
                 if (destination == Destination.NOT_AVAILABLE) {
                     pending.remove(matchId);
@@ -62,14 +76,14 @@ public final class ReviewEntry {
                 }
                 loadPartner(activity, review, loaded -> {
                     pending.remove(matchId);
-                    start(activity, destination, matchId, loaded);
+                    if (guard.allows()) start(activity, destination, matchId, loaded);
                 });
             }
 
             @Override
             public void onError(ReviewFailure failure) {
                 pending.remove(matchId);
-                toast(activity, failure == ReviewFailure.PERMISSION ? R.string.review_not_eligible : R.string.review_open_failed);
+                if (guard.allows()) toast(activity, failure == ReviewFailure.PERMISSION ? R.string.review_not_eligible : R.string.review_open_failed);
             }
         });
     }
