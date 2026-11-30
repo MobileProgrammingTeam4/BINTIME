@@ -232,6 +232,10 @@ service cloud.firestore {
     match /chatLinkJobs/{matchId} {
       allow read, write: if false;
     }
+    // BT-043 나가기 복구 작업. 서버(Admin SDK) 전용.
+    match /chatLeaveJobs/{jobId} {
+      allow read, write: if false;
+    }
     match /chatPairs/{pairId} {
       allow read, write: if false;
     }

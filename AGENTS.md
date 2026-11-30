@@ -141,11 +141,12 @@ matchSettings/{uid}
 matchRequests/{requestId}
 matches/{matchId}
 notifications/{uid}/items/{notificationId}
-reviews/{reviewId}
+reviews/{matchId}_{authorUid}   # BT-044 서버 전용(규칙 없음 = 앱 접근 거부), docs/BT-044.md
 reports/{reportId}
 aiUsage/{uid}_{YYYY-MM-DD}
 matchScores/{searcherUid}_{candidateUid}
 placeRecommendations/{matchId}   # BT-042 서버 전용(규칙 없음 = 앱 접근 거부), docs/BT-042.md
+chatLeaveJobs/{chatRoomId}_{uid}   # BT-043 서버 전용(Rules 읽기·쓰기 거부), 나가기 복구 작업, docs/BT-043.md
 
 Realtime Database
 chatRooms/{chatRoomId}/members/{uid}
@@ -174,7 +175,8 @@ userChatRooms/{uid}/{chatRoomId}
 | `userChatRooms` | `userChatRooms/{uid}/{chatRoomId}`의 본인 목록/안읽음·방 단위 `chatReady/archived/hidden/status`·`linkedAt`(항목을 처음 만든 서버 시각, 메시지 없는 방의 정렬 기준)·`blockedByMe/sendDisabled`(BT-046 차단 표시). 앱은 본인 읽기 및 `unreadCount=0`만 쓰기 가능. 나머지는 서버 전용이며 표시 상태는 이 값과 참여자용 `chatRoomLinks`를 사용 |
 | 차단 계약 | `users/{uid}/blockedUsers/{blockedUid}` `{blockedUid, createdAt}`은 본인 읽기만, 쓰기는 `blockUser`/`unblockUser({targetUid})` Callable 전용. 차단 시 두 사람 사이 PENDING을 `CANCELED`(보낸 것)/`REJECTED`(받은 것)로 정리하고 사유도 일반 처리와 같게 씀(`MANUAL_CANCEL`/`RECIPIENT_REJECTED`/`EXPIRED`, 차단 사실 비공개, 재신청 제한 없음). 기존 채팅은 기록 유지·새 메시지만 거부: 서버 전용 `chatRooms/{roomId}/blocks/{blockerUid}`가 있으면 Rules가 전송 거부. 계약은 `docs/BT-046.md` |
 | 탈퇴 계약 | `deleteAccount()`(입력 없음, 토큰 UID만): 검색 제외 → 대기 요청 `terminalReason=ACCOUNT_DELETED` 정리 → ACTIVE 매칭 `ENDED`·`endReason=ACCOUNT_DELETED`·`reviewEligible=false` → 채팅방 나가기(보관, 메시지 유지) → 개인 데이터·Storage·`userChatRooms/{uid}` 삭제 → Auth 삭제. 상대 기록(요청·매칭 스냅샷)은 UID만 남겨 보존. 서버 전용 `accountDeletions/{uid}`로 이어하기. 계약은 `docs/BT-045.md` |
-| `reviews` / `reports` | 참여·공개/작성 권한, 개인정보 최소 수집 |
+| `reviews` | BT-044: `reviews/{matchId}_{authorUid}` = `matchId`·`authorUid`·`targetUid`·`satisfaction`(BAD/GOOD/GREAT)·`keywords`(enum 이름)·`comment`(100자, 없으면 null)·`createdAt`. 매칭·작성자당 1건, 수정·삭제 없음. **서버 전용**(Rules 규칙 없음): `submitReview({matchId, satisfaction, keywords, comment})`가 참여자·ENDED·`reviewEligible === true`·상대 `accountDeletions` 없음을 확인하고, `getMatchReview({matchId})`는 내 후기는 항상, 상대 후기는 내 후기가 있을 때만 돌려줌. 계약은 `docs/BT-044.md` |
+| `reports` | 참여·작성 권한, 개인정보 최소 수집 |
 | 신고 계약 | `submitReport({targetUid, matchId|null, reasons, detail, alsoBlock})`만 저장. `reports/{reportId}`(신고자·대상 UID·matchId·사유·직접 입력 ≤500자·status·createdAt)는 일반 사용자 읽기·쓰기 모두 거부. 같은 신고자·대상·매칭당 1건(`ALREADY_REPORTED`). matchId가 있으면 두 사람이 참여자여야 함. 함께 차단은 BT-046 차단 서비스. 계약은 `docs/BT-051.md` |
 | `aiUsage` | BT-024 Gemini 게이트웨이의 사용자별 하루 호출 수(`uid`, `date`, `counts.{task}`, `lastCalledAtMs.{task}`, `total`, `updatedAt`). 날짜는 `Asia/Seoul`. **서버 전용**: Admin SDK만 쓰고 Rules는 앱 읽기·쓰기 모두 거부. 계약은 `docs/BT-024.md` |
 | `matchScores` | BT-028 AI 점수 캐시(`searcherUid`, `candidateUid`, `inputHash`, `score`, `reasons`, `suggestedActivity`, `expiresAt`, `updatedAt`). **서버 전용**: Rules에 규칙이 없어 앱 읽기·쓰기 모두 거부. 계약은 `docs/BT-028.md` |
@@ -265,6 +267,8 @@ cd functions && npm ci && npm run build
 # Firebase Emulator가 설정된 경우
 firebase emulators:start
 ```
+
+- Android 기기 테스트(`connectedDebugAndroidTest`)는 앱 시작 전에 Mock·로컬 에뮬레이터 모드를 고르며 `FirebaseApp.delete()`로 모드를 바꾸지 않습니다. 실행 방법과 개인 기기 주의는 [`docs/DEVICE-TESTS.md`](./docs/DEVICE-TESTS.md)를 따릅니다.
 
 빌드 불가/테스트 미실행/권한 없음은 숨기지 않습니다. 실제로 수행하지 않은 테스트를 통과로 기재하지 않습니다.
 

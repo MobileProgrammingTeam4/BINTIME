@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Timestamp, type Firestore } from "firebase-admin/firestore";
 import type { Database } from "firebase-admin/database";
+import { ChatLeaveService } from "./leave";
 import { chatPairKey } from "./pair";
 
 /** Durable mirror of match aggregation. Never changes members, messages, hidden or write permission.
@@ -66,5 +67,7 @@ export class RoomStateService {
     for (const job of jobs.docs) {
       try { await this.sync(job.id, job.get("participantUids")); } catch { /* durable job remains retryable */ }
     }
+    // BT-043: RTDB 나가기 반영 뒤 chatRoomLinks 갱신이 실패한 작업을 같은 주기에 마저 처리한다.
+    try { await new ChatLeaveService(this.db, this.rtdb, this.now).retryBatch(); } catch { /* next tick */ }
   }
 }

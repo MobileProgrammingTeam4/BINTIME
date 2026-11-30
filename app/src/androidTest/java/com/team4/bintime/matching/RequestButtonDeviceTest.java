@@ -7,7 +7,6 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
-import com.google.firebase.FirebaseApp;
 import com.team4.bintime.R;
 import com.team4.bintime.auth.AuthRepositories;
 import com.team4.bintime.auth.MockAuthRepository;
