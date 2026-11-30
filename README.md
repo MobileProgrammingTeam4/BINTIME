@@ -140,6 +140,7 @@ reviews/{matchId}_{authorUid}   # BT-044 서버 전용(규칙 없음 = 앱 접�
 reports/{reportId}
 aiUsage/{uid}_{YYYY-MM-DD}
 placeRecommendations/{matchId}   # BT-042 서버 전용 장소 추천 저장(docs/BT-042.md)
+chatLeaveJobs/{chatRoomId}_{uid}   # BT-043 서버 전용 나가기 복구 작업(docs/BT-043.md)
 
 Realtime Database
 chatRooms/{chatRoomId}/members/{uid}
