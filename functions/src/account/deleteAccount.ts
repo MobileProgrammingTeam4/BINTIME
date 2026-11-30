@@ -219,8 +219,20 @@ export class AccountDeletionService {
         if (!pair.exists) return false; // 잠금 문서가 없는 옛 방은 다른 작업도 잠그지 않는다
         const now = this.now().getTime(), lease = pair.get("roomStateLeaseUntil");
         if (lease instanceof Timestamp && lease.toMillis() > now) throw new AccountDeletionBusy(lease.toMillis() - now);
+        // #158 리뷰(D): 실패한 연결이 남긴 pendingMatchId 는 상대의 BT-043 나가기를 계속 막는다(RETRY_LATER).
+        // 탈퇴가 시작되면 그 연결은 다시 완료될 수 없으므로(assertNoDeletion), lease 가 살아 있는 연결만 기다리고
+        // 나머지는 같은 잠금 안에서 비운다. 연결 작업 문서는 그대로 둔다(재시도해도 PARTICIPANT_DELETED 로 거부된다).
+        const pending = pair.get("pendingMatchId");
+        if (typeof pending === "string" && pending) {
+          const linkJob = await tx.get(this.db.doc(`chatLinkJobs/${pending}`));
+          const linkLease = linkJob.get("leaseUntil");
+          if (linkJob.get("status") === "PREPARING" && linkLease instanceof Timestamp && linkLease.toMillis() > now) {
+            throw new AccountDeletionBusy(linkLease.toMillis() - now);
+          }
+        }
         tx.set(pairRef, { stateRevision: FieldValue.increment(1), roomStateOwner: owner,
-          roomStateLeaseUntil: Timestamp.fromMillis(now + LEAVE_LEASE_MILLIS) }, { merge: true });
+          roomStateLeaseUntil: Timestamp.fromMillis(now + LEAVE_LEASE_MILLIS),
+          ...(typeof pending === "string" && pending ? { pendingMatchId: null } : {}) }, { merge: true });
         if (jobRef) {
           tx.set(jobRef, { roomId, uid, pairId, reason: "ACCOUNT_DELETED", status: "PENDING", owner,
             nextAttemptAt: Timestamp.fromMillis(now + LEAVE_LEASE_MILLIS), createdAt: this.timestamp(), updatedAt: this.timestamp() });
@@ -247,9 +259,13 @@ export class AccountDeletionService {
       await this.db.runTransaction(async tx => {
         const [current, pair] = await Promise.all([tx.get(linkRef), pairRef && locked ? tx.get(pairRef) : Promise.resolve(null)]);
         // 상대가 먼저 나간 경우를 덮어쓰지 않도록 지금 참여자 목록에서 나만 뺀다(BT-043 finishLink 와 같다).
+        // #158 리뷰(D): 연결 완료 전에 탈퇴해 링크가 없던 방은 RTDB 실제 멤버로 만들고, pairId 가 없으면 채운다.
+        // 그래야 남은 사람이 BT-043 나가기(링크의 pairId·participantUids 로 판정)로 이 방을 나갈 수 있다.
         const participants = current.get("participantUids");
-        tx.set(linkRef, { participantUids: Array.isArray(participants) ? participants.filter(u => u !== uid) : [],
-          archived: true, chatReady: false, updatedAt: this.timestamp() }, { merge: true });
+        const remaining = Array.isArray(participants) ? participants.filter(u => u !== uid) : members.filter(member => member !== uid);
+        const currentPairId = current.get("pairId");
+        tx.set(linkRef, { participantUids: remaining, archived: true, chatReady: false, updatedAt: this.timestamp(),
+          ...(locked && pairId && !(typeof currentPairId === "string" && KEY.test(currentPairId)) ? { pairId } : {}) }, { merge: true });
         if (pair && pair.get("roomStateOwner") === owner) tx.set(pairRef!, { roomStateOwner: null, roomStateLeaseUntil: null }, { merge: true });
         if (jobRef && locked) tx.set(jobRef, { status: "DONE", nextAttemptAt: null, updatedAt: this.timestamp() }, { merge: true });
       });
