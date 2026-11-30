@@ -8,12 +8,14 @@ import com.team4.bintime.MainActivity;
 import com.team4.bintime.auth.AuthRepositories;
 import com.team4.bintime.chat.ChatRoomActivity;
 import com.team4.bintime.request.RequestRepository;
+import com.team4.bintime.review.ReviewEntry;
 
 /** Intent values only locate the owner's inbox document; routing data is re-read from Firestore. */
 public final class NotificationNavigator {
     private NotificationNavigator() {}
     public static void open(MainActivity activity, String uid, String id) {
         if (uid == null || !uid.equals(AuthRepositories.get(activity).getCurrentUid()) || id == null || !id.matches("[a-f0-9]{64}")) return;
+        java.util.function.BooleanSupplier originalScreen = activity.currentNavigation();
         FirebaseFirestore.getInstance().collection("notifications").document(uid).collection("items").document(id).get()
                 .addOnSuccessListener(doc -> {
                     if (activity.isFinishing() || activity.isDestroyed() || !uid.equals(AuthRepositories.get(activity).getCurrentUid())) return;
@@ -23,13 +25,17 @@ public final class NotificationNavigator {
                     if ("request".equals(type)) { RequestPopupNavigator.open(activity, target); return; }
                     if ("availability".equals(type)) { activity.openRequestTab(null); return; }
                     if ("message".equals(type) && target != null) { activity.startActivity(ChatRoomActivity.intent(activity, target)); return; }
-                    // Resolve actual room ID from a match. A shared room may differ from the selected match ID.
                     if (target == null) return;
+                    // 후기 자격·작성 여부는 개별 약속으로 조회한다. 채팅방 연결은 필요하지 않다(#148).
+                    if ("reviewWrite".equals(type) || "reviewReceived".equals(type)) {
+                        if (originalScreen.getAsBoolean()) ReviewEntry.open(activity, target, null, originalScreen);
+                        return;
+                    }
+                    // Resolve actual room ID from a match. A shared room may differ from the selected match ID.
                     FirebaseFirestore.getInstance().collection("matches").document(target).get().addOnSuccessListener(match -> {
                         if (activity.isFinishing() || activity.isDestroyed() || !uid.equals(AuthRepositories.get(activity).getCurrentUid())) return;
                         String room = match.getString("chatRoomId");
-                        if (room != null) activity.startActivity(ChatRoomActivity.intent(activity, room)
-                                .putExtra("notificationReviewMatchId", type != null && type.startsWith("review") ? target : ""));
+                        if (room != null) activity.startActivity(ChatRoomActivity.intent(activity, room));
                         else activity.openRequestTab(RequestRepository.Tab.COMPLETED);
                     }).addOnFailureListener(e -> { if (!activity.isFinishing() && !activity.isDestroyed() && uid.equals(AuthRepositories.get(activity).getCurrentUid()))
                         Toast.makeText(activity, "연결된 매칭을 확인할 수 없어요", Toast.LENGTH_SHORT).show(); });

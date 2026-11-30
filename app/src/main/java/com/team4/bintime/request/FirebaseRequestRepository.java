@@ -27,14 +27,17 @@ final class FirebaseRequestRepository implements RequestRepository {
     private final List<Runnable> listeners = new ArrayList<>();
     private final Set<String> updating = new HashSet<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private ListenerRegistration sentListener, receivedListener;
+    private ListenerRegistration sentListener, receivedListener, matchesListener;
     private FirebaseAuth.AuthStateListener authListener;
     private boolean sentReady, receivedReady, loading;
+    private final RequestMatchLoad matchLoad = new RequestMatchLoad();
+    private final Set<String> invalidMatchIds = new HashSet<>();
     private String loadError;
     private int generation;
     private final Runnable loadTimeout = () -> {
-        if (loading && !listeners.isEmpty()) {
-            loadError = "서버에 연결하지 못했어요. 연결을 확인하고 다시 시도해주세요.";
+        if ((loading || matchLoad.loading) && !listeners.isEmpty()) {
+            if (loading) loadError = "서버에 연결하지 못했어요. 연결을 확인하고 다시 시도해주세요.";
+            if (matchLoad.loading) matchLoad.fail("매칭 상태에 연결하지 못했어요. 다시 시도해주세요.");
             loading = false;
             changed();
         }
@@ -80,6 +83,11 @@ final class FirebaseRequestRepository implements RequestRepository {
     }
     @Override public boolean isLoading() { return loading; }
     @Override public String error() { return loadError; }
+    @Override public boolean isLoading(Tab tab) { return matchLoad.isLoading(tab, loading); }
+    @Override public String error(Tab tab) { return matchLoad.error(tab, loadError); }
+    @Override public String matchError(String id) {
+        return invalidMatchIds.contains(id) ? "매칭 상태를 확인하지 못했어요. 다시 시도해주세요." : null;
+    }
     @Override public boolean isUpdating(String id) { return updating.contains(id); }
     @Override public void retry() { if (!listeners.isEmpty()) startListening(); }
 
@@ -187,6 +195,7 @@ final class FirebaseRequestRepository implements RequestRepository {
         stopListening();
         if (!signedIn()) { items.clear(); loadError = "다시 로그인해주세요."; changed(); return; }
         loading = true; loadError = null; sentReady = receivedReady = false;
+        matchLoad.start(); invalidMatchIds.clear();
         changed();
         final int current = generation;
         authListener = auth -> {
@@ -199,6 +208,24 @@ final class FirebaseRequestRepository implements RequestRepository {
         Query base = FirebaseFirestore.getInstance().collection("matchRequests");
         sentListener = listen(base.whereEqualTo("fromUid", uid), true, current);
         receivedListener = listen(base.whereEqualTo("toUid", uid), false, current);
+        matchesListener = FirebaseFirestore.getInstance().collection("matches").whereArrayContains("participantUids", uid)
+                .addSnapshotListener(MetadataChanges.INCLUDE, (snapshot, error) -> {
+                    if (current != generation || !signedIn()) return;
+                    if (error != null) {
+                        matchLoad.fail("매칭 상태를 불러오지 못했어요. 다시 시도해주세요."); changed(); return;
+                    }
+                    if (snapshot == null) return;
+                    Map<String, Object> values = new HashMap<>();
+                    for (com.google.firebase.firestore.QueryDocumentSnapshot match : snapshot) {
+                        values.put(match.getId(), match.get("status"));
+                    }
+                    RequestMatchSnapshot parsed = RequestMatchSnapshot.parse(values);
+                    items.replaceMatchStatuses(parsed.statuses);
+                    invalidMatchIds.clear(); invalidMatchIds.addAll(parsed.invalidIds);
+                    if (!snapshot.getMetadata().isFromCache()) matchLoad.success();
+                    completeLoadingIfReady();
+                    changed();
+                });
         handler.postDelayed(loadTimeout, 10_000);
     }
 
@@ -227,9 +254,7 @@ final class FirebaseRequestRepository implements RequestRepository {
                 if (!snapshot.getMetadata().isFromCache()) {
                     if (sent) sentReady = true; else receivedReady = true;
                 }
-                if (sentReady && receivedReady) {
-                    loading = false; loadError = null; handler.removeCallbacks(loadTimeout);
-                }
+                completeLoadingIfReady();
                 changed();
             } catch (RuntimeException invalid) {
                 if (sent) sentReady = false; else receivedReady = false;
@@ -238,15 +263,24 @@ final class FirebaseRequestRepository implements RequestRepository {
         });
     }
 
+    private void completeLoadingIfReady() {
+        if (sentReady && receivedReady) {
+            loading = false; loadError = null;
+        }
+        if (!loading && !matchLoad.loading) handler.removeCallbacks(loadTimeout);
+    }
+
     private void stopListening() {
         generation++;
         handler.removeCallbacks(loadTimeout);
         if (sentListener != null) sentListener.remove();
         if (receivedListener != null) receivedListener.remove();
+        if (matchesListener != null) matchesListener.remove();
         if (authListener != null) FirebaseAuth.getInstance().removeAuthStateListener(authListener);
-        sentListener = receivedListener = null;
+        sentListener = receivedListener = matchesListener = null;
         authListener = null;
         loading = false;
+        matchLoad.success(); invalidMatchIds.clear();
     }
     private void changed() { for (Runnable listener : new ArrayList<>(listeners)) listener.run(); }
 }

@@ -37,6 +37,12 @@ public class MainActivity extends AppCompatActivity {
     private RequestRepository requests;
     private boolean popupShown;
     private boolean matchingOn = true;
+    private int navigationGeneration;
+    /** 알림 조회·후기 진입 중 다른 메인 화면을 방문하면 이전 이동 요청은 무효다. */
+    public java.util.function.BooleanSupplier currentNavigation() {
+        int started = navigationGeneration;
+        return () -> started == navigationGeneration;
+    }
     public boolean isMatchingOn() { return matchingOn; }
     public void setMatchingOn(boolean enabled) { matchingOn = enabled; }
     public RequestRepository requests() { return requests; }
@@ -48,6 +54,7 @@ public class MainActivity extends AppCompatActivity {
     public void openNotifications() {
         FragmentManager fm = getSupportFragmentManager();
         if (fm.isStateSaved() || fm.findFragmentByTag("notifications") != null) return;
+        navigationGeneration++;
         FragmentTransaction tx = fm.beginTransaction().setReorderingAllowed(true);
         for (Fragment f : fm.getFragments()) if (f.isVisible()) tx.hide(f);
         tx.add(R.id.container, new NotificationListFragment(), "notifications")
@@ -92,6 +99,7 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
 
         bottomNav = findViewById(R.id.bottomNav);
+        getSupportFragmentManager().addOnBackStackChangedListener(() -> navigationGeneration++);
         bottomNav.setItemActiveIndicatorEnabled(false);
         bottomNav.setOnItemSelectedListener(item -> {
             getSupportFragmentManager().popBackStackImmediate(null, FragmentManager.POP_BACK_STACK_INCLUSIVE);
@@ -153,6 +161,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showTab(@IdRes int tabId) {
+        navigationGeneration++;
         FragmentManager fm = getSupportFragmentManager();
         FragmentTransaction tx = fm.beginTransaction().setReorderingAllowed(true);
         for (int id : TAB_IDS) {

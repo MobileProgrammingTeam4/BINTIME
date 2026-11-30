@@ -21,6 +21,7 @@ import com.team4.bintime.MainActivity;
 import com.team4.bintime.common.ChipViews;
 import com.team4.bintime.common.ConfirmDialog;
 import com.team4.bintime.common.StateView;
+import com.team4.bintime.chat.PartnerSummary;
 import com.team4.bintime.data.MockMatchRepository;
 import com.team4.bintime.matching.ProfileDetailActivity;
 import com.team4.bintime.model.MatchCandidate;
@@ -28,6 +29,7 @@ import com.team4.bintime.model.MatchFilter;
 import com.team4.bintime.profile.ProfileRepositories;
 import com.team4.bintime.profile.ProfileRepository;
 import com.team4.bintime.profile.UserProfile;
+import com.team4.bintime.review.ReviewEntry;
 
 import java.util.Collections;
 import java.util.List;
@@ -91,11 +93,11 @@ public final class RequestTabsController {
         LinearLayout cards = root.findViewById(R.id.requestCards);
         cards.removeAllViews();
         StateView empty = root.findViewById(R.id.requestState);
-        if (repository.error() != null) {
-            empty.showError(repository.error()).primary(fragment.getString(R.string.request_retry), v -> repository.retry());
+        if (repository.error(tab) != null) {
+            empty.showError(repository.error(tab)).primary(fragment.getString(R.string.request_retry), v -> repository.retry());
             return;
         }
-        if (repository.isLoading()) { empty.showLoading(); return; }
+        if (repository.isLoading(tab)) { empty.showLoading(); return; }
         for (MockRequestRepository.Item item : items) {
             View card = LayoutInflater.from(root.getContext()).inflate(R.layout.item_request_card, cards, false);
             bind(card, item);
@@ -153,9 +155,15 @@ public final class RequestTabsController {
         primary.setEnabled(!repository.isUpdating(item.id));
         primary.setVisibility(!item.sent && !completed ? View.VISIBLE : View.GONE);
         if (completed) {
+            if (repository.matchError(item.id) != null) {
+                secondary.setText(R.string.request_retry);
+                secondary.setOnClickListener(v -> repository.retry());
+                return;
+            }
             secondary.setText(ended ? R.string.request_review : R.string.request_chat);
             secondary.setOnClickListener(v -> {
-                if (ended) Toast.makeText(v.getContext(), R.string.request_review_pending, Toast.LENGTH_SHORT).show();
+                if (ended) ReviewEntry.open(fragment.requireActivity(), item.id, reviewPartner(item, actual, profile),
+                        visit.current(() -> root.isShown() && canShowFeedback()));
                 else MatchChatNavigator.open((MainActivity) fragment.requireActivity(), item.id, v,
                         visit.current(() -> root.isShown() && canShowFeedback()));
             });
@@ -168,6 +176,16 @@ public final class RequestTabsController {
             primary.setText(R.string.request_accept);
             primary.setOnClickListener(v -> confirm(item, MockRequestRepository.Status.ACCEPTED, "수락"));
         }
+    }
+
+    private PartnerSummary reviewPartner(MockRequestRepository.Item item, UserProfile actual, MatchCandidate profile) {
+        if (actual == null && profile == null) return null; // ReviewEntry가 공개 프로필 조회·기본 이름을 처리한다.
+        String name = actual != null ? publicName(actual) : profile.name;
+        String info = actual != null ? actual.getFormattedSummary()
+                : profile.department + " " + profile.grade + "학년 · " + profile.gender;
+        String photoPath = actual != null ? actual.getPhotoPath() : profile.photoPath;
+        return new PartnerSummary(item.profileUid, name, info, photoPath != null && !photoPath.isBlank(),
+                timeLabel(item), fragment.getString(R.string.chat_overlap_duration, MatchFilter.formatDuration(item.overlapMinutes)));
     }
 
     private void confirm(MockRequestRepository.Item item, MockRequestRepository.Status status, String action) {
