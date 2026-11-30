@@ -16,7 +16,6 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
-import com.google.firebase.FirebaseApp;
 import com.team4.bintime.R;
 import com.team4.bintime.auth.AuthRepositories;
 import com.team4.bintime.chat.PartnerSummary;
@@ -31,10 +30,9 @@ import org.junit.runner.RunWith;
 
 import java.io.File;
 import java.io.FileOutputStream;
-import java.util.ArrayList;
 
 /**
- * BT-051 신고 제출 → 접수 완료(함께 차단) → 같은 매칭 재신고 안내. Mock 전용(FirebaseApp 제거)이라 운영 호출이 없다.
+ * BT-051 신고 제출 → 접수 완료(함께 차단) → 같은 매칭 재신고 안내. Mock 전용: BinTimeTestRunner 가 앱 시작 전에 Mock 모드(FirebaseApp 없음)로 띄우므로 운영 호출이 없다(#149).
  * 실제 저장·중복·권한은 functions/emulator-tests/report.test.ts 가 검증한다.
  * 스크린샷: /sdcard/Android/data/com.team4.bintime/files/report-qa/
  */
@@ -54,7 +52,6 @@ public class ReportDeviceTest {
     @Before
     public void mockOnly() {
         context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        for (FirebaseApp app : new ArrayList<>(FirebaseApp.getApps(context))) app.delete();
         assertFalse(AuthRepositories.isFirebaseEnabled(context));
         blocks = MockBlockRepository.shared(MockProfileRepository.shared());
         blocks.unblock(TARGET, IGNORE);
