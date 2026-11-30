@@ -41,20 +41,36 @@ export class NotificationService {
       const attempts = Number(job.get("attempts") || 0);
       if (attempts >= 3) { tx.update(ref, { status: "FAILED", nextAttemptAt: null }); return null; }
       tx.update(ref, { status: "SENDING", attempts: attempts + 1, nextAttemptAt: Timestamp.fromMillis(now.getTime() + 120_000) });
-      return { uid: job.get("uid") as string, id: job.get("notificationId") as string,
+      return { uid: job.get("uid") as string, id: job.get("notificationId") as string, attempt: attempts + 1,
         expiresAt: expiresAt instanceof Timestamp ? expiresAt.toMillis() : null };
     });
     if (!claim) return;
+    // #132(BT-045): 이 전송기가 잡은 시도(SENDING·attempts)일 때만 결과를 쓴다. 그 사이 탈퇴가 SKIPPED 로 끝냈거나
+    // 다른 전송기가 lease 만료 뒤 다시 잡았으면 덮어쓰지 않는다.
+    const finish = (patch: Record<string, unknown>) => this.db.runTransaction(async tx => {
+      const current = await tx.get(ref);
+      if (current.get("status") === "SENDING" && Number(current.get("attempts")) === claim.attempt) tx.update(ref, patch);
+    });
     try {
       const [notice, preferences, devices] = await Promise.all([this.db.doc(`notifications/${claim.uid}/items/${claim.id}`).get(),
         this.db.doc(`notificationSettings/${claim.uid}`).get(), this.db.collection("notificationDevices").where("uid", "==", claim.uid).limit(10).get()]);
       const type = notice.get("type") as NotificationKind;
-      if (!notice.exists || !KINDS.includes(type)) { await ref.update({ status: "SKIPPED", nextAttemptAt: null }); return; }
+      if (!notice.exists || !KINDS.includes(type)) { await finish({ status: "SKIPPED", nextAttemptAt: null }); return; }
       const enabled = preferences.get(type) ?? DEFAULT_SETTINGS[type];
       if (!notice.exists || !KINDS.includes(type) || !enabled || notice.get("readAt") != null || devices.empty
           || (claim.expiresAt !== null && this.now().getTime() > claim.expiresAt)) {
-        await ref.update({ status: "SKIPPED", nextAttemptAt: null }); return;
+        await finish({ status: "SKIPPED", nextAttemptAt: null }); return;
       }
+      // #132(BT-045): 위에서 읽은 뒤 탈퇴가 시작·완료됐을 수 있다. FCM 호출 직전에 이 시도가 아직 유효하고
+      // 수신자가 탈퇴 중이 아님(accountDeletions 없음·users 있음)을 다시 확인한다.
+      const live = await this.db.runTransaction(async tx => {
+        const [current, deletion, user] = await Promise.all([tx.get(ref),
+          tx.get(this.db.doc(`accountDeletions/${claim.uid}`)), tx.get(this.db.doc(`users/${claim.uid}`))]);
+        const mine = current.get("status") === "SENDING" && Number(current.get("attempts")) === claim.attempt;
+        if (mine && (deletion.exists || !user.exists)) tx.update(ref, { status: "SKIPPED", skipReason: "ACCOUNT_DELETED", nextAttemptAt: null });
+        return mine && !deletion.exists && user.exists;
+      });
+      if (!live) return;
       const message: MulticastMessage = { tokens: devices.docs.map(d => d.get("token")), data: { recipientUid: claim.uid,
         notificationId: claim.id, type, targetId: notice.get("targetId") || "", title: noticeTitle[type] },
         android: { priority: "high", ttl: claim.expiresAt === null ? 300_000 : Math.max(0, Math.min(300_000, claim.expiresAt - this.now().getTime())), collapseKey: claim.id } };
@@ -70,9 +86,9 @@ export class NotificationService {
             if (current.get("uid") === claim.uid && current.get("token") === message.tokens[i]) tx.delete(current.ref); });
         } else transient = true;
       }
-      await ref.update({ status: transient ? "PENDING" : "SENT", nextAttemptAt: transient ? Timestamp.fromMillis(this.now().getTime() + 60_000) : null });
+      await finish({ status: transient ? "PENDING" : "SENT", nextAttemptAt: transient ? Timestamp.fromMillis(this.now().getTime() + 60_000) : null });
     } catch {
-      await ref.update({ status: "PENDING", nextAttemptAt: Timestamp.fromMillis(this.now().getTime() + 60_000) });
+      await finish({ status: "PENDING", nextAttemptAt: Timestamp.fromMillis(this.now().getTime() + 60_000) });
     }
   }
 

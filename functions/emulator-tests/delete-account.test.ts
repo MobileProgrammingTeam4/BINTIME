@@ -5,8 +5,12 @@ import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { getDatabase } from "firebase-admin/database";
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from "@firebase/rules-unit-testing";
 import { doc, getDoc } from "firebase/firestore";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatLinkService } from "../src/chat/link";
+import { ChatLeaveService, leaveJobId } from "../src/chat/leave";
+import { chatPairKey } from "../src/chat/pair";
+import { RoomStateService } from "../src/chat/roomState";
+import { NotificationService } from "../src/notification/service";
 import { AccountDeletionBusy, AccountDeletionService } from "../src/account/deleteAccount";
 
 /**
@@ -221,6 +225,229 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_DA
       expect(Object.keys((await rtdb.ref(`chatRooms/${LATE}/members`).get()).val() ?? {})).toEqual([THIRD]);
       await expect(new ChatLinkService(db, rtdb, () => new Date(NOW + 20_000)).link(LATE, THIRD))
         .rejects.toMatchObject({ details: { reason: "PARTICIPANT_DELETED" } });
+    });
+  });
+
+  describe("#132 BT-038·043 방 상태 잠금과 BT-039 알림 데이터", () => {
+    const PAIR = chatPairKey([ME, OTHER]);
+    const pair = async () => (await db.doc(`chatPairs/${PAIR}`).get()).data() ?? {};
+    const leave = (uid: string, at = NOW) => new ChatLeaveService(db, rtdb, () => new Date(at)).leave(ROOM, uid);
+
+    it("진행 매칭 종료는 BT-038 과 같이 stateRevision 을 올리고 방 상태 반영을 예약하며, 나가기 잠금은 풀고 끝낸다", async () => {
+      const before = Number((await pair()).stateRevision ?? 0);
+      const generation = Number((await db.doc(`roomStateJobs/${ROOM}`).get()).get("generation") ?? 0);
+      await service().delete(ME);
+      // 매칭 종료 1 + 방 나가기 잠금 1
+      expect(Number((await pair()).stateRevision)).toBe(before + 2);
+      expect(await pair()).toMatchObject({ roomStateOwner: null, roomStateLeaseUntil: null });
+      expect((await db.doc(`roomStateJobs/${ROOM}`).get()).data()).toMatchObject({ status: "PENDING", generation: generation + 1 });
+      expect((await db.doc(`chatLeaveJobs/${leaveJobId(ROOM, ME)}`).get()).data())
+        .toMatchObject({ uid: ME, reason: "ACCOUNT_DELETED", status: "DONE", nextAttemptAt: null });
+
+      // 예약된 방 상태 반영은 이미 보관된 방을 되살리지 않는다.
+      await new RoomStateService(db, rtdb, () => new Date(NOW)).sync(ROOM, [ME, OTHER]);
+      expect((await db.doc(`roomStateJobs/${ROOM}`).get()).get("status")).toBe("DONE");
+      expect((await rtdb.ref(`userChatRooms/${OTHER}/${ROOM}`).get()).val()).toMatchObject({ archived: true, status: "ENDED" });
+      expect((await rtdb.ref(`userChatRooms/${ME}`).get()).exists()).toBe(false);
+    });
+
+    it("방 상태 작업이 잠금(lease)을 쥐고 있으면 탈퇴를 미루고, 풀린 뒤 다시 부르면 끝낸다", async () => {
+      await db.doc(`chatPairs/${PAIR}`).set({ roomStateOwner: "room-state-worker",
+        roomStateLeaseUntil: Timestamp.fromMillis(NOW + 30_000) }, { merge: true });
+      const busy = await service().delete(ME).catch(e => e);
+      expect(busy).toBeInstanceOf(AccountDeletionBusy);
+      expect(busy.retryAfterMillis).toBe(30_000);
+      expect(Object.keys((await rtdb.ref(`chatRooms/${ROOM}/members`).get()).val()).sort()).toEqual([ME, OTHER]); // 방은 그대로
+      expect((await pair()).roomStateOwner).toBe("room-state-worker"); // 남의 잠금을 빼앗지 않는다
+      expect(deletedUsers).toEqual([]);
+
+      await expect(service(NOW + 31_000).delete(ME)).resolves.toMatchObject({ deleted: true, leftRooms: 1 });
+      expect((await rtdb.ref(`chatRooms/${ROOM}/members`).get()).val()).toEqual({ [OTHER]: expect.anything() });
+      expect(deletedUsers).toEqual([ME]);
+    });
+
+    it("탈퇴와 상대의 나가기가 동시에 실행돼도 둘 다 끝나고, 방은 양쪽 모두 접근할 수 없는 보관 상태가 된다", async () => {
+      await db.doc(`matches/${ROOM}`).update({ status: "ENDED", endReason: "MANUAL", reviewEligible: true }); // 나가기가 가능한 방
+      const results = await Promise.allSettled([service().delete(ME), leave(OTHER)]);
+      // 잠금에서 밀린 쪽은 재시도 가능한 오류로 끝나고, 다시 부르면 마저 처리된다.
+      if (results[0].status === "rejected") {
+        expect(results[0].reason).toBeInstanceOf(AccountDeletionBusy);
+        await service().delete(ME);
+      }
+      if (results[1].status === "rejected") {
+        expect(results[1].reason).toMatchObject({ details: { reason: "RETRY_LATER" } });
+        await leave(OTHER);
+      }
+      expect((await rtdb.ref(`chatRooms/${ROOM}/members`).get()).exists()).toBe(false);
+      expect((await rtdb.ref(`chatRooms/${ROOM}/control/archived`).get()).val()).toBe(true);
+      expect((await rtdb.ref(`chatRooms/${ROOM}/messages/m1/content`).get()).val()).toBe("안녕하세요"); // 서버에만 보관
+      expect((await rtdb.ref(`userChatRooms/${ME}`).get()).exists()).toBe(false);
+      expect((await rtdb.ref(`userChatRooms/${OTHER}/${ROOM}/hidden`).get()).val()).toBe(true);
+      expect((await db.doc(`chatRoomLinks/${ROOM}`).get()).get("participantUids")).toEqual([]);
+      expect(await pair()).toMatchObject({ roomStateOwner: null, roomStateLeaseUntil: null });
+      await assertFails(env.authenticatedContext(OTHER).database().ref(`chatRooms/${ROOM}/messages`).get());
+      expect(deletedUsers).toEqual([ME]);
+    });
+
+    it("상대가 탈퇴한 방도 남은 사람이 BT-043 나가기로 정상적으로 나갈 수 있다", async () => {
+      await service().delete(ME);
+      await expect(leave(OTHER)).resolves.toEqual({ chatRoomId: ROOM, left: true });
+      expect((await rtdb.ref(`chatRooms/${ROOM}/members`).get()).exists()).toBe(false);
+      expect((await rtdb.ref(`userChatRooms/${OTHER}/${ROOM}`).get()).val()).toMatchObject({ hidden: true, archived: true });
+      expect((await rtdb.ref(`userChatRooms/${ME}`).get()).exists()).toBe(false); // 지운 목록을 다시 만들지 않는다
+      expect((await db.doc(`chatRoomLinks/${ROOM}`).get()).get("participantUids")).toEqual([]);
+      await expect(leave(OTHER)).resolves.toEqual({ chatRoomId: ROOM, left: true }); // 멱등
+    });
+
+    it("기기 토큰·알림 설정·공강 알림 예약을 지우고, 대기·전송 중 푸시는 SKIPPED 로 끝내 탈퇴 뒤 푸시가 가지 않는다", async () => {
+      const at = Timestamp.fromMillis(NOW);
+      await db.doc("notificationDevices/d-me").set({ uid: ME, token: "token-me", updatedAt: at });
+      await db.doc("notificationDevices/d-other").set({ uid: OTHER, token: "token-other", updatedAt: at });
+      await db.doc(`notificationSettings/${ME}`).set({ message: true, request: true, popup: true });
+      await db.doc(`availabilityNotificationJobs/${ME}`).set({ uid: ME, dueAt: Timestamp.fromMillis(NOW + 3_600_000) });
+      await db.doc(`notifications/${ME}/items/n1`).set({ type: "message", targetId: ROOM, readAt: null });
+      await db.doc("notificationPushJobs/p-pending").set({ uid: ME, notificationId: "n1", status: "PENDING", attempts: 0, nextAttemptAt: at });
+      await db.doc("notificationPushJobs/p-sending").set({ uid: ME, notificationId: "n1", status: "SENDING", attempts: 1, nextAttemptAt: at });
+      await db.doc("notificationPushJobs/p-sent").set({ uid: ME, notificationId: "n1", status: "SENT", attempts: 1, nextAttemptAt: null });
+      await db.doc("notificationPushJobs/p-other").set({ uid: OTHER, notificationId: "n9", status: "PENDING", attempts: 0, nextAttemptAt: at });
+
+      await service().delete(ME);
+      for (const path of ["notificationDevices/d-me", `notificationSettings/${ME}`, `availabilityNotificationJobs/${ME}`, `notifications/${ME}/items/n1`]) {
+        expect(await exists(path), path).toBe(false);
+      }
+      expect(await exists("notificationDevices/d-other")).toBe(true);
+      for (const id of ["p-pending", "p-sending"]) {
+        expect((await db.doc(`notificationPushJobs/${id}`).get()).data(), id).toMatchObject({ status: "SKIPPED", nextAttemptAt: null });
+      }
+      expect((await db.doc("notificationPushJobs/p-sent").get()).get("status")).toBe("SENT");
+      expect((await db.doc("notificationPushJobs/p-other").get()).get("status")).toBe("PENDING");
+
+      // 탈퇴 뒤 늦게 도는 알림 이벤트·재전송: 새 알림을 만들지 않고 FCM 도 호출하지 않는다.
+      const send = vi.fn();
+      const notices = new NotificationService(db, { sendEachForMulticast: send }, () => new Date(NOW + 1_000));
+      await notices.emit(ME, `message:${ROOM}:late`, { type: "message", targetId: ROOM, actorUid: OTHER });
+      expect((await db.collection(`notifications/${ME}/items`).get()).empty).toBe(true);
+      expect((await db.collection("notificationPushJobs").where("uid", "==", ME).get()).size).toBe(3);
+      await notices.deliver("p-pending");
+      await notices.deliver("p-sending");
+      expect(send).not.toHaveBeenCalled();
+      expect((await db.doc("notificationPushJobs/p-pending").get()).get("status")).toBe("SKIPPED");
+    });
+
+    describe("#158 리뷰(D) 경합·부분 실패", () => {
+      /** RTDB 루트 multi-path update(연결의 마지막 RTDB 쓰기) 직후 탈퇴 시작 표시를 남기는 RTDB. */
+      const deletionStartsAfterRootUpdate = () => new Proxy(rtdb, { get(target, key) {
+        if (key !== "ref") return Reflect.get(target, key);
+        return (path?: string) => {
+          const ref = target.ref(path);
+          if (path !== undefined) return ref;
+          return new Proxy(ref, { get(r, k) {
+            if (k === "update") return async (patch: object) => {
+              await r.update(patch);
+              await db.doc(`accountDeletions/${ME}`).set({ uid: ME, status: "RUNNING" });
+            };
+            const value = Reflect.get(r, k);
+            return typeof value === "function" ? value.bind(r) : value;
+          } });
+        };
+      } }) as typeof rtdb;
+
+      async function seedPush() {
+        const at = Timestamp.fromMillis(NOW);
+        await db.doc("notificationDevices/d-me").set({ uid: ME, token: "token-me", updatedAt: at });
+        await db.doc(`notifications/${ME}/items/n1`).set({ type: "message", targetId: ROOM, title: "새 메시지가 도착했어요", readAt: null, createdAt: at });
+        await db.doc("notificationPushJobs/p1").set({ uid: ME, notificationId: "n1", status: "PENDING", attempts: 0, nextAttemptAt: at });
+      }
+      /** 전송기가 기기 토큰을 읽은 직후(FCM 호출 전)에 hook 을 실행하는 Firestore. */
+      const afterDeviceRead = (hook: () => Promise<unknown>) => new Proxy(db, { get(target, key) {
+        const value = Reflect.get(target, key);
+        if (key !== "collection") return typeof value === "function" ? value.bind(target) : value;
+        return (name: string) => {
+          const collection = target.collection(name);
+          if (name !== "notificationDevices") return collection;
+          return { where: (field: string, op: FirebaseFirestore.WhereFilterOp, v: unknown) => ({ limit: (n: number) => ({
+            get: async () => { const read = await collection.where(field, op, v).limit(n).get(); await hook(); return read; } }) }) };
+        };
+      } }) as typeof db;
+
+      it("[P1] 토큰을 읽어 둔 전송기는 그 사이 탈퇴가 끝났으면 FCM 을 부르지 않고 SKIPPED 를 덮어쓰지 않는다", async () => {
+        await seedPush();
+        const send = vi.fn(async () => ({ responses: [{ success: true }], successCount: 1, failureCount: 0 }));
+        await new NotificationService(afterDeviceRead(() => service().delete(ME)), { sendEachForMulticast: send } as never,
+          () => new Date(NOW)).deliver("p1");
+        expect(deletedUsers).toEqual([ME]);
+        expect(send).not.toHaveBeenCalled();
+        expect((await db.doc("notificationPushJobs/p1").get()).data()).toMatchObject({ status: "SKIPPED", nextAttemptAt: null });
+      });
+
+      it("[P1] 탈퇴가 시작만 됐어도(진행 표시 있음) 전송하지 않고 그 시도를 SKIPPED 로 끝낸다", async () => {
+        await seedPush();
+        const send = vi.fn();
+        await new NotificationService(afterDeviceRead(() => db.doc(`accountDeletions/${ME}`).set({ uid: ME, status: "RUNNING" })),
+          { sendEachForMulticast: send } as never, () => new Date(NOW)).deliver("p1");
+        expect(send).not.toHaveBeenCalled();
+        expect((await db.doc("notificationPushJobs/p1").get()).data())
+          .toMatchObject({ status: "SKIPPED", skipReason: "ACCOUNT_DELETED", nextAttemptAt: null, attempts: 1 });
+      });
+
+      it("[P1] 탈퇴와 무관한 전송은 그대로 SENT 로 끝난다", async () => {
+        await seedPush();
+        const send = vi.fn(async () => ({ responses: [{ success: true }], successCount: 1, failureCount: 0 }));
+        await new NotificationService(db, { sendEachForMulticast: send } as never, () => new Date(NOW)).deliver("p1");
+        expect(send).toHaveBeenCalledTimes(1);
+        expect((await db.doc("notificationPushJobs/p1").get()).get("status")).toBe("SENT");
+      });
+
+      it("[P2] 연결 완료 전에 탈퇴한 새 방도 pairId 를 갖춘 링크가 남아, 남은 사람이 나갈 수 있다", async () => {
+        await seedLateMatch();
+        await expect(new ChatLinkService(db, deletionStartsAfterRootUpdate(), () => new Date(NOW)).link(LATE))
+          .rejects.toMatchObject({ details: { reason: "PARTICIPANT_DELETED" } });
+        await service().delete(ME);
+        const latePair = chatPairKey([ME, THIRD]);
+        expect((await db.doc(`chatRoomLinks/${LATE}`).get()).data()).toMatchObject({ pairId: latePair, participantUids: [THIRD], archived: true });
+        expect((await db.doc(`chatPairs/${latePair}`).get()).get("pendingMatchId")).toBeNull();
+
+        await expect(new ChatLeaveService(db, rtdb, () => new Date(NOW)).leave(LATE, THIRD)).resolves.toEqual({ chatRoomId: LATE, left: true });
+        expect((await rtdb.ref(`chatRooms/${LATE}/members`).get()).exists()).toBe(false);
+        expect((await rtdb.ref(`userChatRooms/${THIRD}/${LATE}`).get()).val()).toMatchObject({ hidden: true, archived: true });
+      });
+
+      it("[P2] 기존 방을 재사용하던 연결이 탈퇴로 실패해도 pendingMatchId 를 비워 상대가 나갈 수 있다", async () => {
+        const NEXT = "d".repeat(64); // 같은 두 사람의 다음 약속 → 기존 ROOM 재사용
+        await db.doc(`matches/${NEXT}`).set({ requestId: NEXT, participantUids: [ME, OTHER], purpose: "스터디",
+          meetingDate: "2026-11-25", startMinute: 960, endMinute: 1080, status: "ACTIVE", chatReady: false, createdAt: Timestamp.fromMillis(NOW) });
+        await expect(new ChatLinkService(db, deletionStartsAfterRootUpdate(), () => new Date(NOW)).link(NEXT))
+          .rejects.toMatchObject({ details: { reason: "PARTICIPANT_DELETED" } });
+        expect((await pair()).pendingMatchId).toBe(NEXT); // 실패한 연결의 흔적
+
+        await service().delete(ME);
+        expect(await pair()).toMatchObject({ pendingMatchId: null, roomStateOwner: null, roomStateLeaseUntil: null });
+        await expect(leave(OTHER)).resolves.toEqual({ chatRoomId: ROOM, left: true });
+        expect((await rtdb.ref(`chatRooms/${ROOM}/members`).get()).exists()).toBe(false);
+        // 탈퇴 표시가 남아 있어 실패한 연결을 다시 시도해도 방을 되살리지 않는다.
+        await expect(new ChatLinkService(db, rtdb, () => new Date(NOW + 20_000)).link(NEXT, OTHER))
+          .rejects.toMatchObject({ details: { reason: "PARTICIPANT_DELETED" } });
+      });
+
+      it("[P2] lease 가 살아 있는 연결의 pendingMatchId 는 비우지 않고 탈퇴를 미룬다", async () => {
+        await seedLateMatch();
+        const latePair = chatPairKey([ME, THIRD]);
+        await db.doc(`chatPairs/${latePair}`).set({ participantUids: [ME, THIRD], pendingMatchId: LATE });
+        await db.doc(`chatLinkJobs/${LATE}`).set({ matchId: LATE, status: "PREPARING", workerId: "w1", leaseUntil: Timestamp.fromMillis(NOW + 45_000) });
+        await rtdb.ref(`userChatRooms/${ME}/${LATE}`).set({ otherUid: THIRD, status: "ACTIVE", hidden: false, unreadCount: 0 });
+        const busy = await service().delete(ME).catch(e => e);
+        expect(busy).toBeInstanceOf(AccountDeletionBusy);
+        expect((await db.doc(`chatPairs/${latePair}`).get()).get("pendingMatchId")).toBe(LATE);
+      });
+    });
+
+    it("탈퇴 직전에 시작된 검색이 개인 데이터 삭제 뒤에 쓴 점수도 계정 삭제 전에 지운다", async () => {
+      const lateScore = new AccountDeletionService(db, rtdb,
+        { async deleteUserFiles() { await db.doc(`matchScores/${OTHER}_${ME}`).set({ searcherUid: OTHER, candidateUid: ME, score: 75 }); } },
+        { async deleteUser(uid) { deletedUsers.push(uid); } }, () => new Date(NOW));
+      await lateScore.delete(ME);
+      expect(await exists(`matchScores/${OTHER}_${ME}`)).toBe(false);
+      expect(await exists(`matchScores/${OTHER}_${THIRD}`)).toBe(true);
     });
   });
 });
