@@ -43,8 +43,14 @@ public final class PartnerSummary {
         this.durationLabel = durationLabel;
     }
 
-    /** 채팅방의 확정 시간 스냅샷으로 만든다. */
+    /**
+     * 채팅방의 확정 시간 스냅샷으로 만든다.
+     * 매칭 스냅샷을 아직 못 받은 방(meetingDate 없음, 채팅방 준비 중)은 시간 박스 없이 만든다. 신고는 시간 없이도 할 수 있어야 한다.
+     */
     public static PartnerSummary from(Context context, ChatRoom room, long nowMillis) {
+        if (room.meetingDate == null) {
+            return new PartnerSummary(room.otherUid, room.otherName, room.otherInfo, room.otherHasPhoto, null, null);
+        }
         String time = ChatTimeFormatter.timeRange(room, nowMillis,
                 context.getString(R.string.chat_today), context.getString(R.string.chat_yesterday));
         String duration = context.getString(R.string.chat_overlap_duration,
