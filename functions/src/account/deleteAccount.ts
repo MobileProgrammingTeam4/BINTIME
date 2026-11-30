@@ -195,8 +195,9 @@ export class AccountDeletionService {
    *  - chatPairs/{pairId} 의 roomStateLeaseUntil 이 남아 있으면(방 상태 반영·다른 나가기 진행 중) 재시도 가능한 오류로 미룬다.
    *  - 잠금을 잡는 트랜잭션에서 stateRevision 을 올리고 chatLeaveJobs/{roomId}_{uid} 를 남긴다. RTDB 반영 뒤
    *    chatRoomLinks 갱신이 끊기면 스케줄러(RoomStateService.retryBatch → ChatLeaveService.retryBatch)가 마저 처리한다.
-   *  - pendingMatchId 는 기다리지 않는다. 탈퇴 시작 뒤에는 새 연결이 거부되고(assertNoDeletion) lease 가 남은 연결은
-   *    waitForChatLinks 가 이미 기다렸으므로, 남은 pendingMatchId 는 실패한 연결의 흔적이라 기다리면 탈퇴가 끝나지 않는다.
+   *  - pendingMatchId: 그 연결 작업(chatLinkJobs)이 PREPARING 이고 lease 가 살아 있을 때만 기다리고(재시도 가능한 오류),
+   *    아니면 같은 잠금 트랜잭션에서 비운다. 탈퇴 시작 뒤에는 새 연결이 거부되므로(assertNoDeletion) 남은 값은 실패한 연결의
+   *    흔적이고, 비우지 않으면 상대의 BT-043 나가기가 RETRY_LATER 로 계속 막힌다(#158 리뷰 D).
    *  - 진행 매칭은 3단계에서 이미 종료했다(BT-043 의 ACTIVE 거절 조건에 걸리지 않는다).
    */
   private async leaveRoom(uid: string, roomId: string, entryOther?: string) {
