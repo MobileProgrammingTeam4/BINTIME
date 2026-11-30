@@ -17,6 +17,7 @@ import { createRequestMaintenanceSchedule } from "./requests/scheduled";
 import { createChatLinkCallable, createChatLinkTrigger } from "./chat/linkCallable";
 import { createBlockCallable, createUnblockCallable } from "./safety/callable";
 import { createReportCallable } from "./safety/reportCallable";
+import { createDeleteAccountCallable } from "./account/callable";
 export { notificationOnRequestCreated, notificationOnMatchChanged, notificationOnReviewCreated,
   notificationOnMessageCreated, notificationOnPushQueued, notificationOnAvailabilityChanged,
   notificationOnTimetableChanged, notificationOnSettingsChanged, notificationOnUserChanged, maintainNotifications,
@@ -64,6 +65,8 @@ export const blockUser = createBlockCallable();
 export const unblockUser = createUnblockCallable();
 /** B · BT-051 신고 접수(같은 매칭당 1회)와 선택적 함께 차단. 신고 기록은 서버 전용. */
 export const submitReport = createReportCallable();
+/** B · BT-045 회원 탈퇴. 개인 데이터 삭제·대기 요청/진행 매칭 정리·채팅방 나가기 후 Auth 계정을 지운다. */
+export const deleteAccount = createDeleteAccountCallable();
 
 /** A · BT-017 매칭 후보 검색 */
 export const searchMatches = createSearchCallable();

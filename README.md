@@ -171,6 +171,7 @@ userChatRooms/{uid}/{chatRoomId}: {..., chatReady, archived, hidden, linkedAt, b
 - `control`은 서버 전용 읽기·쓰기이며 Rules가 `writable/archived`로 전송을 판정합니다. 앱은 본인의 `userChatRooms.chatReady/archived`와 현재 참여자용 `chatRoomLinks`를 표시 상태로 사용합니다. 매칭이 ENDED여도 보관되지 않은 준비된 방은 계속 전송할 수 있습니다.
 - 차단(BT-046)은 `blockUser`/`unblockUser({targetUid})` Callable만 씁니다. 차단 기록 `users/{uid}/blockedUsers/{blockedUid}`는 본인만 읽고, 검색·요청 생성·수락은 양방향 차단 쌍을 제외합니다. 차단 시 두 사람 사이 대기 요청을 일반 거절·취소와 똑같이 정리하고(상대에게 차단 사실 비공개), 기존 채팅은 기록을 유지한 채 서버 전용 `chatRooms/{roomId}/blocks`로 새 메시지만 막습니다. 상세는 [`docs/BT-046.md`](./docs/BT-046.md)를 따릅니다.
 - 신고(BT-051)는 `submitReport` Callable만 저장하며, `reports` 기록은 신고자·대상을 포함한 일반 사용자에게 공개하지 않습니다. 같은 매칭은 한 번만 신고할 수 있고, '함께 차단'을 고르면 신고 뒤 차단까지 합니다. 상세는 [`docs/BT-051.md`](./docs/BT-051.md)를 따릅니다.
+- 회원 탈퇴(BT-045)는 `deleteAccount()` Callable이 처리합니다. 내 프로필·시간표·공강·설정·사진 등 개인 데이터를 삭제하고 대기 요청·진행 매칭을 정리한 뒤 채팅방에서 나가며, 마지막에 Auth 계정을 지웁니다. 상대에게 남는 요청·매칭 기록과 메시지는 UID만 남겨 보존합니다. 같은 학교 이메일로 다시 가입하면 새 계정입니다. 상세는 [`docs/BT-045.md`](./docs/BT-045.md)를 따릅니다.
 
 더 구체적인 역할별 데이터·상태 변경 경계 및 AI 에이전트 작업 규칙은 [`AGENTS.md`](./AGENTS.md)를 참고하세요.
 
