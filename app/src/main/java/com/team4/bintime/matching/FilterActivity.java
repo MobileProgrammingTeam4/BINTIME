@@ -116,9 +116,13 @@ public class FilterActivity extends AppCompatActivity {
     }
     private void apply() {
         if (!loaded || save.isSaving()) return;
-        if (InterestTags.plain(filter.tags).isEmpty()) { showState(getString(R.string.profile_error_tags_required)); return; }
-        if (!NetworkStatus.isOnline(this)) { showState(getString(R.string.profile_save_offline)); return; }
         if (owner == null || !owner.equals(AuthRepositories.get(this).getCurrentUid())) { showState(getString(R.string.filter_tags_session_changed)); return; }
+        // #164 팀 합의: 선호 태그는 검색을 거르지 않고 같은 태그를 강조만 한다. 0개도 적용할 수 있고(강조 없음),
+        // 태그가 그대로면 프로필을 다시 쓰지 않는다(겹침 시간·목적만 바꿀 때 오프라인에서도 적용, 불필요한 쓰기 없음).
+        if (InterestTags.plain(filter.tags).equals(InterestTags.plain(savedTags))) {
+            setResult(RESULT_OK, new Intent().putExtra(EXTRA_FILTER, filter.copy())); finish(); return;
+        }
+        if (!NetworkStatus.isOnline(this)) { showState(getString(R.string.profile_save_offline)); return; }
         save.save(owner, filter, ProfileRepositories.get(this)); bind();
     }
     private void showState(String text) { tagState.setText(text); tagState.setVisibility(View.VISIBLE); }

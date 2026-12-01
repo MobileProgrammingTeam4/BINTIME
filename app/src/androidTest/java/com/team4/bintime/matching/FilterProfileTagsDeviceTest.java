@@ -1,5 +1,6 @@
 package com.team4.bintime.matching;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.view.View;
@@ -40,6 +41,9 @@ public class FilterProfileTagsDeviceTest {
         new com.team4.bintime.notification.NotificationPreferences(context).suppressToday(true);
     }
     @After public void restore() { new com.team4.bintime.notification.NotificationPreferences(context).suppressToday(false); MockAuthRepository.shared().signOut(); }
+    private ActivityScenario<FilterActivity> launchForResult() {
+        return ActivityScenario.launchActivityForResult(new Intent(context, FilterActivity.class));
+    }
     private ActivityScenario<FilterActivity> launch() {
         return ActivityScenario.launch(new Intent(context, FilterActivity.class));
     }
@@ -69,24 +73,52 @@ public class FilterProfileTagsDeviceTest {
             @Override public void onError(String message) { fail(message); }
         });
     }
-    @Test public void savedAiTagsAreLoadedEmptySelectionCannotApplyAndSuccessfulApplyUpdatesProfile() throws Exception {
+    @Test public void savedAiTagsAreLoadedAndSuccessfulApplyUpdatesProfile() throws Exception {
         try (ActivityScenario<FilterActivity> s = launch()) {
             s.onActivity(a -> {
                 assertTrue(chip(a, "#AI저장태그").isSelected()); assertTrue(chip(a, "#스터디").isSelected());
             });
             capture();
-            s.onActivity(a -> {
-                chip(a, "#AI저장태그").performClick(); chip(a, "#스터디").performClick();
-                a.findViewById(R.id.btnApply).performClick(); assertFalse(a.isFinishing());
-                assertEquals(View.VISIBLE, a.findViewById(R.id.filterTagState).getVisibility());
-                stored(Arrays.asList("스터디", "AI저장태그"));
-            });
-            s.recreate(); // an empty, invalid draft must not silently select defaults on rotation
+            s.onActivity(a -> selectOnlyCafe(a));
+            s.recreate(); // 회전해도 고르던 태그를 유지하고 저장된 태그로 되돌리지 않는다
             s.onActivity(a -> {
                 assertFalse(chip(a, "#스터디").isSelected()); assertFalse(chip(a, "#AI저장태그").isSelected());
-                chip(a, "#카페").performClick(); a.findViewById(R.id.btnApply).performClick();
+                assertTrue(chip(a, "#카페").isSelected());
+                a.findViewById(R.id.btnApply).performClick();
                 assertTrue(a.isFinishing()); stored(Collections.singletonList("카페"));
             });
+        }
+    }
+    /** #164 팀 합의: 선호 태그는 강조용이라 0개도 적용된다(강조 없음). 프로필 관심 태그도 비운다. */
+    @Test public void emptySelectionAppliesAndClearsProfileTags() {
+        try (ActivityScenario<FilterActivity> s = launchForResult()) {
+            s.onActivity(a -> {
+                chip(a, "#AI저장태그").performClick(); chip(a, "#스터디").performClick();
+                a.findViewById(R.id.btnApply).performClick();
+                assertTrue(a.isFinishing());
+                assertEquals(View.GONE, a.findViewById(R.id.filterTagState).getVisibility());
+            });
+            assertEquals(Activity.RESULT_OK, s.getResult().getResultCode());
+            MatchFilter applied = (MatchFilter) s.getResult().getResultData().getSerializableExtra(FilterActivity.EXTRA_FILTER);
+            assertTrue(applied.tags.isEmpty());
+            stored(Collections.emptyList());
+        }
+    }
+    /** 태그가 그대로면 프로필을 다시 쓰지 않고 바로 적용한다(겹침 시간·목적만 바꾼 경우, 오프라인 포함). */
+    @Test public void unchangedTagsApplyWithoutProfileWrite() {
+        try (ActivityScenario<FilterActivity> s = launchForResult()) {
+            s.onActivity(a -> {
+                ViewGroup overlap = a.findViewById(R.id.groupOverlap);
+                overlap.getChildAt(overlap.getChildCount() - 1).performClick(); // 180분 이상
+                a.findViewById(R.id.btnApply).performClick();
+                assertTrue(a.isFinishing());
+                // 저장(updateInterestTags)을 거쳤다면 ViewModel 에 결과가 남는다.
+                FilterProfileViewModel model = new ViewModelProvider(a).get(FilterProfileViewModel.class);
+                assertFalse(model.isSaving()); assertNull(model.result().getValue());
+            });
+            MatchFilter applied = (MatchFilter) s.getResult().getResultData().getSerializableExtra(FilterActivity.EXTRA_FILTER);
+            assertEquals(180, applied.minOverlapMinutes);
+            stored(Arrays.asList("스터디", "AI저장태그"));
         }
     }
     @Test public void switchingOffDoesNotWaitForPendingProfileTags() {

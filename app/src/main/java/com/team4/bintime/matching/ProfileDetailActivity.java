@@ -54,13 +54,14 @@ public class ProfileDetailActivity extends AppCompatActivity {
 
         MatchSummaryBinder.bind(findViewById(R.id.summary), c, true);
         ((TextView) findViewById(R.id.purpose)).setText("매칭 목적 - " + c.purpose);
-        ((TextView) findViewById(R.id.intro)).setText(c.intro);
+        com.team4.bintime.common.OptionalViews.text(findViewById(R.id.intro), c.intro); // 소개 없으면 숨김(BT-055)
 
         List<String> myTags = getIntent().getStringArrayListExtra(EXTRA_MY_TAGS);
         ViewGroup tags = findViewById(R.id.tags);
         for (String tag : c.tags) {
             tags.addView(ChipViews.interest(this, tag, myTags != null && myTags.contains(tag)));
         }
+        com.team4.bintime.common.OptionalViews.showIfAny(tags.getChildCount() > 0, findViewById(R.id.tagsLabel), tags);
 
         bindReviews(c);
         MatchSummaryBinder.bindRequestButton(findViewById(R.id.btnRequest), c);

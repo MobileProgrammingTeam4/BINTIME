@@ -48,7 +48,7 @@ public class MatchRequestDialog extends DialogFragment {
             MatchSummaryBinder.bind(summary, profile, false);
             summary.findViewById(R.id.avatar).setVisibility(View.GONE);
             com.team4.bintime.request.RequestTimeMatchBinder.bind(summary, item, true);
-            ((TextView) root.findViewById(R.id.popupIntro)).setText(profile.intro);
+            com.team4.bintime.common.OptionalViews.text(root.findViewById(R.id.popupIntro), profile.intro);
             LinearLayout tags = root.findViewById(R.id.popupTags);
             tags.addView(ChipViews.interest(requireContext(), profile.purpose, true));
             for (String label : profile.tags) {

@@ -80,7 +80,9 @@ final class FirebaseRequestPopupController {
                 android.widget.LinearLayout tags = root.findViewById(R.id.popupTags); tags.removeAllViews();
                 if (profile.getInterestTags() != null) for (String label : profile.getInterestTags())
                     tags.addView(com.team4.bintime.common.ChipViews.interest(root.getContext(), label, true));
-                render(); ((TextView) root.findViewById(R.id.popupIntro)).setText(profile.getBio());
+                // 태그·소개가 없는 계정은 빈 줄 대신 숨긴다(BT-055).
+                com.team4.bintime.common.OptionalViews.showIfAny(tags.getChildCount() > 0, (android.view.View) tags.getParent());
+                render(); com.team4.bintime.common.OptionalViews.text(root.findViewById(R.id.popupIntro), profile.getBio());
             }
             @Override public void onError(String message) { /* Time and action remain usable without optional profile. */ }
         });

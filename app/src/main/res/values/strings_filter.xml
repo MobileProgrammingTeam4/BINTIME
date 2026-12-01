@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="filter_tags_title">관심 태그 (1개 이상 필수)</string>
-    <string name="filter_tags_description">프로필에 저장한 추가 태그와 기본 활동 태그를 선택해 주세요</string>
+    <string name="filter_tags_title">선호 태그 (복수 선택 가능)</string>
+    <string name="filter_tags_description">상대와 선택한 선호 태그가 겹치면 표시해 드릴게요</string>
     <string name="filter_saved_tags">프로필에 저장한 추가 태그</string>
     <string name="filter_profile_sync_notice">적용하면 프로필 관심 태그도 함께 저장돼요. 새 AI 태그는 프로필 수정에서 추천받을 수 있어요</string>
     <string name="filter_tags_loading">프로필 관심 태그를 불러오는 중이에요</string>

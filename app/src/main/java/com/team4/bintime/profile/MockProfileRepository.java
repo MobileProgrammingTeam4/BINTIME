@@ -121,9 +121,8 @@ public class MockProfileRepository implements ProfileRepository {
         if (expectedUid == null || !expectedUid.equals(currentProfile.getUid())) {
             if (callback != null) callback.onError("본인 프로필을 먼저 등록해 주세요"); return;
         }
+        // #164 팀 합의: 필터의 선호 태그는 선택 사항이라 0개(강조 없음)도 저장한다.
         List<String> normalized = InterestTags.plain(tags);
-        ProfileValidator.Error error = ProfileValidator.validateRequiredTags(normalized);
-        if (error != null) { if (callback != null) callback.onError(error.getMessage()); return; }
         currentProfile.setInterestTags(normalized);
         publicProfiles.put(expectedUid, ProfileDocuments.toPublicProfile(currentProfile));
         if (callback != null) callback.onSuccess(null);

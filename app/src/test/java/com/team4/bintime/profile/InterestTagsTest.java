@@ -17,7 +17,7 @@ public class InterestTagsTest {
         assertEquals(Collections.singleton(ProfileDocuments.F_INTEREST_TAGS), update.keySet());
         assertEquals(Arrays.asList("카페", "스터디"), update.get(ProfileDocuments.F_INTEREST_TAGS));
     }
-    @Test public void tagOnlySaveUpdatesBothProfilesPreservesOtherFieldsAndRejectsEmptyOrOtherOwner() {
+    @Test public void tagOnlySaveUpdatesBothProfilesPreservesOtherFieldsAllowsEmptyAndRejectsOtherOwner() {
         MockProfileRepository repository = new MockProfileRepository();
         UserProfile p = UserProfile.createDefault(); p.setUid("owner"); p.setEmail("private@school.ac.kr");
         p.setNickname("원래 닉네임"); p.setBio("원래 자기소개"); repository.saveProfile(p, null);
@@ -38,9 +38,16 @@ public class InterestTagsTest {
             @Override public void onSuccess(Void value) { fail("invalid write"); }
             @Override public void onError(String message) { failures[0]++; }
         };
-        repository.updateInterestTags("owner", Collections.emptyList(), rejected);
         repository.updateInterestTags("other", Collections.singletonList("밥"), rejected);
-        assertEquals(2, failures[0]);
+        assertEquals(1, failures[0]);
+        // #164 팀 합의: 선호 태그는 강조용이라 0개도 저장한다. 다른 필드는 그대로다.
+        repository.updateInterestTags("owner", Collections.emptyList(), success());
+        repository.getProfile("owner", new ProfileRepository.Callback<UserProfile>() {
+            @Override public void onSuccess(UserProfile actual) {
+                assertEquals(Collections.emptyList(), actual.getInterestTags()); assertEquals("원래 자기소개", actual.getBio());
+            }
+            @Override public void onError(String message) { fail(message); }
+        });
     }
     private ProfileRepository.Callback<Void> success() {
         return new ProfileRepository.Callback<Void>() {
