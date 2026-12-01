@@ -57,10 +57,11 @@ export class SearchCandidateResolver implements CandidateResolver {
 
   async resolve(tx: Transaction, fromUid: string, candidateId: string, now: Date) {
     if (fromUid === candidateId) throw invalidCandidate();
-    const base = new FirestoreMatchStore(this.db, ref => tx.get(ref));
+    const base = new FirestoreMatchStore(this.db, ref => tx.get(ref), ref => tx.get(ref));
     const checked: MatchStore = {
       settings: uid => base.settings(uid), blocked: (a, b) => base.blocked(a, b),
       matchingUids: limit => base.matchingUids(limit),
+      confirmed: (uid, time) => base.confirmed(uid, time),
       slots: async uid => {
         const [p, a, c] = await Promise.all([
           tx.get(this.db.doc(`timetables/${uid}`)), tx.get(this.db.doc(`availability/${uid}`)),

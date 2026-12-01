@@ -71,6 +71,32 @@ public class MatchingFragment extends Fragment {
     /** 늦게 도착한 이전 검색 응답을 버리기 위한 순번 */
     private int searchSeq;
     @Nullable private String inFlightKey;
+    private RequestRepository.Registration occupancyWatch;
+    private String occupancyKey;
+    private final android.os.Handler occupancyHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable occupancyReload = () -> { if (getView() != null && isResumed() && !isHidden()) reload(); };
+    public void refreshAfterTimeChanged() {
+        searchSeq++; inFlightKey = null; result = null;
+        if (getView() != null && !isHidden()) reload();
+    }
+
+    @Override public void onStart() {
+        super.onStart();
+        occupancyKey = com.team4.bintime.request.ConfirmedMatchWindow.fingerprint(requestRepository.activeMatches());
+        occupancyWatch = requestRepository.observe(() -> {
+            String key = com.team4.bintime.request.ConfirmedMatchWindow.fingerprint(requestRepository.activeMatches());
+            if (key.equals(occupancyKey)) return;
+            occupancyKey = key;
+            searchSeq++; inFlightKey = null; result = null;
+            occupancyHandler.removeCallbacks(occupancyReload);
+            occupancyHandler.postDelayed(occupancyReload, 250);
+        });
+    }
+    @Override public void onStop() {
+        if (occupancyWatch != null) { occupancyWatch.remove(); occupancyWatch = null; }
+        occupancyHandler.removeCallbacks(occupancyReload);
+        super.onStop();
+    }
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -235,9 +261,12 @@ public class MatchingFragment extends Fragment {
 
     /** 스위치·필터를 저장하고 다시 검색한다. 결과가 오면 render(). */
     private void reload() {
+        occupancyHandler.removeCallbacks(occupancyReload);
+        ((MainActivity) requireActivity()).setMatchingMinimum(filter.minOverlapMinutes);
         boolean matchingOn = ((MainActivity) requireActivity()).isMatchingOn();
         // 같은 조건 검색이 이미 진행 중이면 그 결과를 기다린다(필터 복귀·화면 복귀가 겹쳐 AI 평가가 두 번 되는 것 방지, BT-049).
         String key = matchingOn + "|" + filter.minOverlapMinutes + "|" + filter.purpose + "|" + filter.tags;
+        key += "|" + occupancyKey;
         if (key.equals(inFlightKey)) return;
         inFlightKey = key;
         int seq = ++searchSeq;

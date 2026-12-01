@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="timetable_confirmed_match">확정된\n매칭</string>
+    <string name="timetable_confirmed_match_legend">확정 매칭</string>
+    <string name="timetable_confirmed_match_description">%1$s %2$s ~ %3$s 확정 매칭</string>
+</resources>

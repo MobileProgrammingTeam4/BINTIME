@@ -90,7 +90,8 @@ final class MatchSearchMapper {
                 profile.getDepartment(), gradeNumber(profile.getGrade()), profile.getGender(), score, "",
                 hhmm(num(raw.get("startMinute"))), hhmm(num(raw.get("endMinute"))), (String) raw.get("purpose"),
                 tags, reasons, profile.getBio());
-        c.dayLabel = dayLabel((String) raw.get("meetingDate"), dayOfWeek, today);
+        c.meetingDate = (String) raw.get("meetingDate");
+        c.dayLabel = dayLabel(c.meetingDate, dayOfWeek, today);
         c.photoPath = profile.getPhotoPath();
         c.aiPlace = placeLabel(raw.get("placeName"), raw.get("placeCount"));
         return c;

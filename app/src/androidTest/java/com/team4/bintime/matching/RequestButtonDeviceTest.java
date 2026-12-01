@@ -54,6 +54,19 @@ public class RequestButtonDeviceTest {
         MockAuthRepository.shared().signOut();
     }
 
+    @Test public void changedSearchTimeClosesDetailWithoutCreatingARequest() {
+        scenario.onActivity(activity -> {
+            TextView button = button(activity);
+            bind(button, a); button.performClick();
+            Call call = repository.calls.get(0);
+            repository.submitting.remove(call.draft.toUid);
+            call.callback.onSearchChanged("매칭 시간이 바뀌었어요. 다시 검색해주세요.");
+            assertTrue(activity.isFinishing());
+            assertTrue(repository.items.isEmpty());
+            noFeedback(activity);
+        });
+    }
+
     @Test public void staleSuccessDoesNotReplaceAnotherCandidatesButtonOrClickTarget() {
         scenario.onActivity(activity -> {
             TextView button = button(activity);
