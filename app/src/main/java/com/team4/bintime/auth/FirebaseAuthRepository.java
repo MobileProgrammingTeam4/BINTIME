@@ -68,7 +68,8 @@ public final class FirebaseAuthRepository implements AuthRepository {
 
     @Override
     public void resendSignInLink(String email, Callback<Void> callback) {
-        // 새 링크를 보내면 이전 링크는 서버에서 무효가 된다.
+        // 새 링크를 다시 보낸다. 이전 링크가 무효가 되는지는 Firebase 가 정하며, Auth 에뮬레이터에서는
+        // 사용 전 이전 링크도 계속 유효했다(BT-054). 링크는 그 메일함 주인만 받으므로 계정 보안 문제는 아니다.
         sendSignInLink(email, callback);
     }
 
