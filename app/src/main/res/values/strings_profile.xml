@@ -11,7 +11,7 @@
     <string name="profile_grade_label">학년</string>
     <string name="profile_gender_notice">성별은 한번 선택한 이후에는 변경할 수 없어요</string>
 
-    <string name="profile_bio_label">자기소개</string>
+    <string name="profile_bio_label">자기소개 (필수)</string>
     <string name="profile_bio_hint">같이 공부할 친구 찾아요!\n(스터디, 산책, 카페 다 좋아해요 😊)</string>
     <string name="profile_ai_write_button">AI로 작성하기</string>
     <string name="profile_ai_writing">작성 중…</string>
@@ -19,8 +19,8 @@
     <!-- Figma 문구 그대로 (따옴표 위치 포함) -->
     <string name="profile_ai_feedback">시간표의 ‘자료구조’, 월요일 오후 공강’을 분석해 작성했어요</string>
 
-    <string name="profile_tags_title">선호하는 활동 태그</string>
-    <string name="profile_tags_subtitle">관심 있는 활동을 모두 선택하세요</string>
+    <string name="profile_tags_title">선호하는 활동 태그 (필수)</string>
+    <string name="profile_tags_subtitle">관심 있는 활동을 1개 이상 선택해 주세요</string>
     <string name="profile_ai_tags_section">AI 추천</string>
     <string name="profile_default_tags_section">기본 활동 태그</string>
 
@@ -32,6 +32,8 @@
     <string name="profile_char_count">%1$d/%2$d</string>
     <string name="profile_char_count_description">최대 %2$d자 중 %1$d자 입력</string>
     <string name="my_photo_description">내 프로필 사진</string>
+    <string name="profile_error_bio_required">자기소개를 입력해 주세요</string>
+    <string name="profile_error_tags_required">관심 태그를 1개 이상 선택해 주세요</string>
     <string name="profile_error_check_required">필수 정보를 확인해 주세요</string>
     <string name="profile_photo_load_failed">사진을 불러오지 못했어요. 다른 사진을 골라 주세요</string>
     <string name="profile_load_failed">프로필을 불러오지 못했어요</string>

@@ -50,6 +50,22 @@ public class ProfileValidatorTest {
         assertEquals(ProfileValidator.Error.NICKNAME_REQUIRED, ProfileValidator.validate(null));
     }
 
+    @Test public void createAndEditRequireNonBlankBioWithinLimit() {
+        assertEquals(ProfileValidator.Error.BIO_REQUIRED, ProfileValidator.validateRequiredBio(null));
+        assertEquals(ProfileValidator.Error.BIO_REQUIRED, ProfileValidator.validateRequiredBio(" \n\t "));
+        assertNull(ProfileValidator.validateRequiredBio("같이 공부해요"));
+        assertNull(ProfileValidator.validateRequiredBio(repeat(150)));
+        assertEquals(ProfileValidator.Error.BIO_TOO_LONG, ProfileValidator.validateRequiredBio(repeat(151)));
+    }
+
+    @Test public void createAndEditRequireAtLeastOneActualInterestTag() {
+        assertEquals(ProfileValidator.Error.TAGS_REQUIRED, ProfileValidator.validateRequiredTags(null));
+        assertEquals(ProfileValidator.Error.TAGS_REQUIRED, ProfileValidator.validateRequiredTags(java.util.Collections.emptyList()));
+        assertEquals(ProfileValidator.Error.TAGS_REQUIRED, ProfileValidator.validateRequiredTags(java.util.Arrays.asList(null, " ", "", "#")));
+        assertNull(ProfileValidator.validateRequiredTags(java.util.Collections.singletonList("스터디")));
+        assertNull(ProfileValidator.validateRequiredTags(java.util.Arrays.asList("스터디", "카페")));
+    }
+
     private static String repeat(int count) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < count; i++) sb.append('가');

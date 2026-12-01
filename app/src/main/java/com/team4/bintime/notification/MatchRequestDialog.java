@@ -47,8 +47,7 @@ public class MatchRequestDialog extends DialogFragment {
             View summary = root.findViewById(R.id.summary);
             MatchSummaryBinder.bind(summary, profile, false);
             summary.findViewById(R.id.avatar).setVisibility(View.GONE);
-            ((TextView) summary.findViewById(R.id.time)).setText(RequestTabsController.timeLabel(item));
-            ((TextView) summary.findViewById(R.id.duration)).setText(MatchFilter.formatDuration(item.endMinute-item.startMinute)+" 겹침");
+            com.team4.bintime.request.RequestTimeMatchBinder.bind(summary, item, true);
             ((TextView) root.findViewById(R.id.popupIntro)).setText(profile.intro);
             LinearLayout tags = root.findViewById(R.id.popupTags);
             tags.addView(ChipViews.interest(requireContext(), profile.purpose, true));

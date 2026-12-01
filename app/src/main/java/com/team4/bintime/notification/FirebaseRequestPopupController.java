@@ -110,16 +110,13 @@ final class FirebaseRequestPopupController {
     }
     private static String minute(int value) { return String.format(java.util.Locale.ROOT, "%02d:%02d", value / 60, value % 60); }
     private void render() {
-        root.findViewById(R.id.summary).findViewById(R.id.timeOverlapDivider).setVisibility(View.GONE);
-        root.findViewById(R.id.summary).findViewById(R.id.reasons).setVisibility(View.GONE);
         RequestRepository.Item item = requests.find(id);
         boolean pending = item != null && !item.sent && item.toUid.equals(com.team4.bintime.auth.AuthRepositories.currentUid())
                 && item.status() == RequestRepository.Status.PENDING;
         root.findViewById(R.id.popupAccept).setEnabled(pending && !sending);
         root.findViewById(R.id.popupReject).setEnabled(pending && !sending);
         if (item != null) {
-            ((TextView) root.findViewById(R.id.summary).findViewById(R.id.time)).setText(RequestTabsController.timeLabel(item));
-            ((TextView) root.findViewById(R.id.summary).findViewById(R.id.duration)).setText(MatchFilter.formatDuration(item.endMinute-item.startMinute) + " 겹침");
+            com.team4.bintime.request.RequestTimeMatchBinder.bind(root.findViewById(R.id.summary), item, false);
         }
         ((TextView) root.findViewById(R.id.popupQuestion)).setText(pending ? R.string.notification_question : R.string.notification_processed);
     }

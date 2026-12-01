@@ -2,7 +2,7 @@ package com.team4.bintime.profile;
 
 /**
  * 프로필 저장 전 필수 입력값 검증 (BT-004 / Issue #4).
- * 화면(ProfileSetupActivity)과 저장소(MockProfileRepository)가 같은 규칙을 사용한다.
+ * 기존 저장소 검증과 신규·수정 화면의 필수 입력 검증을 제공한다.
  */
 public final class ProfileValidator {
 
@@ -13,6 +13,8 @@ public final class ProfileValidator {
         NICKNAME_REQUIRED("닉네임을 입력해 주세요"),
         NICKNAME_TOO_LONG("닉네임은 " + NICKNAME_MAX_LENGTH + "자 이하로 입력해 주세요"),
         DEPARTMENT_REQUIRED("학과를 선택해 주세요"),
+        BIO_REQUIRED("자기소개를 입력해 주세요"),
+        TAGS_REQUIRED("관심 태그를 1개 이상 선택해 주세요"),
         BIO_TOO_LONG("자기소개는 " + BIO_MAX_LENGTH + "자 이하로 입력해 주세요");
 
         private final String message;
@@ -46,6 +48,17 @@ public final class ProfileValidator {
     public static Error validateBio(String bio) {
         if (bio != null && bio.trim().length() > BIO_MAX_LENGTH) return Error.BIO_TOO_LONG;
         return null;
+    }
+
+    /** 신규·수정 화면에서는 자기소개를 반드시 입력한다. 기존 저장 문서에는 빈 값이 있을 수 있다. */
+    public static Error validateRequiredBio(String bio) {
+        if (bio == null || bio.trim().isEmpty()) return Error.BIO_REQUIRED;
+        return validateBio(bio);
+    }
+
+    /** 신규·수정 화면에서 관심 태그는 기본·AI 태그를 합쳐 최소 한 개다. */
+    public static Error validateRequiredTags(java.util.List<String> tags) {
+        return InterestTags.plain(tags).isEmpty() ? Error.TAGS_REQUIRED : null;
     }
 
     /** 프로필 전체 검증. 첫 번째 오류를 반환하고, 모두 통과하면 null. */

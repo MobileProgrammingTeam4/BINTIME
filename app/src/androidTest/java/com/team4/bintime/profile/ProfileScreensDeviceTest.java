@@ -82,6 +82,7 @@ public class ProfileScreensDeviceTest {
                 rotate(s, orientation);
                 s.onActivity(a -> {
                     EditText email = a.findViewById(R.id.etEmail);
+                    assertEquals("학교 이메일을 입력해 주세요", email.getHint().toString());
                     email.setText("very.long.student.address.for.testing@kookmin.ac.kr");
                     email.requestFocus();
                     a.getSystemService(android.view.inputmethod.InputMethodManager.class)
@@ -185,6 +186,56 @@ public class ProfileScreensDeviceTest {
             idle();
             s.onActivity(a -> org.junit.Assert.assertThrows(AssertionError.class,
                     () -> assertReachable(a, R.id.tvOnboardingTitle)));
+        }
+    }
+
+    @Test public void createAndEditCannotSaveWithoutBioAndAtLeastOneTag() {
+        MockAuthRepository auth = MockAuthRepository.shared();
+        auth.sendSignInLink(EMAIL, null);
+        auth.verifySignInLink(EMAIL, auth.getIssuedLinkForDemo(), null);
+        UserProfile original = UserProfile.createDefault();
+        original.setUid(auth.getCurrentUid()); original.setEmail(EMAIL);
+        original.setNickname("저장 전 이름");
+        MockProfileRepository.shared().saveProfile(original, null);
+        for (int mode : new int[]{ProfileSetupActivity.MODE_CREATE, ProfileSetupActivity.MODE_EDIT}) {
+            Intent intent = new Intent(context, ProfileSetupActivity.class).putExtra(ProfileSetupActivity.EXTRA_MODE, mode);
+            try (ActivityScenario<ProfileSetupActivity> s = ActivityScenario.launch(intent)) {
+                s.onActivity(a -> {
+                    ((EditText)a.findViewById(R.id.etNickname)).setText("저장 후 이름");
+                    ((android.widget.TextView)a.findViewById(R.id.tvDepartment)).setText("컴퓨터공학과");
+                    ((EditText)a.findViewById(R.id.etBio)).setText("   ");
+                    for (int group : new int[]{R.id.chipGroupAiTags, R.id.chipGroupDefaultTags}) {
+                        android.view.ViewGroup chips = a.findViewById(group);
+                        for (int i = 0; i < chips.getChildCount(); i++)
+                            if (chips.getChildAt(i).isSelected()) chips.getChildAt(i).performClick();
+                    }
+                    a.findViewById(R.id.btnSubmit).performClick();
+                    assertEquals(View.VISIBLE, a.findViewById(R.id.tvBioError).getVisibility());
+                    assertEquals(View.VISIBLE, a.findViewById(R.id.tvTagsError).getVisibility());
+                    assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE, a.findViewById(R.id.tvBioError).getAccessibilityLiveRegion());
+                    assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE, a.findViewById(R.id.tvTagsError).getAccessibilityLiveRegion());
+                    assertFalse(a.isFinishing());
+                    MockProfileRepository.shared().getProfile(auth.getCurrentUid(), new ProfileRepository.Callback<UserProfile>() {
+                        @Override public void onSuccess(UserProfile p) { assertEquals("저장 전 이름", p.getNickname()); }
+                        @Override public void onError(String message) { org.junit.Assert.fail(message); }
+                    });
+                    ((EditText)a.findViewById(R.id.etBio)).setText("같이 공부할 친구를 찾아요");
+                    assertEquals(View.GONE, a.findViewById(R.id.tvBioError).getVisibility());
+                    a.findViewById(R.id.btnSubmit).performClick(); // 자기소개만 채워도 태그 없이는 저장 불가
+                    assertEquals(View.VISIBLE, a.findViewById(R.id.tvTagsError).getVisibility());
+                    assertTrue(a.findViewById(R.id.btnSubmit).isEnabled());
+                    assertFalse(a.isFinishing());
+                    android.view.ViewGroup chips = a.findViewById(R.id.chipGroupDefaultTags);
+                    assertTrue(chips.getChildCount() > 0); chips.getChildAt(0).performClick();
+                    assertEquals(View.GONE, a.findViewById(R.id.tvTagsError).getVisibility());
+                    ((EditText)a.findViewById(R.id.etBio)).setText("");
+                    a.findViewById(R.id.btnSubmit).performClick(); // 태그만 채워도 자기소개 없이는 저장 불가
+                    assertEquals(View.VISIBLE, a.findViewById(R.id.tvBioError).getVisibility());
+                    assertEquals(View.GONE, a.findViewById(R.id.tvTagsError).getVisibility());
+                    assertTrue(a.findViewById(R.id.btnSubmit).isEnabled());
+                    assertFalse(a.isFinishing());
+                });
+            }
         }
     }
 

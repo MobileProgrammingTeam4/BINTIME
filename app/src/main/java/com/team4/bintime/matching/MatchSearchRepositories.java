@@ -22,8 +22,17 @@ public final class MatchSearchRepositories {
         return (matchingOn, filter, callback) -> {
             if (!matchingOn) callback.onResult(MatchSearchRepository.Result.of(MatchSearchRepository.Status.MATCHING_OFF));
             else if (!MockMatchRepository.hasFreeSlot) callback.onResult(MatchSearchRepository.Result.of(MatchSearchRepository.Status.NO_FREE_SLOT));
-            else callback.onResult(new MatchSearchRepository.Result(MatchSearchRepository.Status.OK,
-                    MockMatchRepository.MY_SLOT_LABEL, MockMatchRepository.search(filter)));
+            else {
+                List<MatchCandidate> cards = MockMatchRepository.search(filter);
+                String date = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).toString();
+                String uid = AuthRepositories.get(context).getCurrentUid();
+                for (MatchCandidate card : cards) {
+                    card.meetingDate = date;
+                    MatchReasonCache.shared().remember(uid, true, card, System.currentTimeMillis());
+                }
+                callback.onResult(new MatchSearchRepository.Result(MatchSearchRepository.Status.OK,
+                        MockMatchRepository.MY_SLOT_LABEL, cards));
+            }
         };
     }
 

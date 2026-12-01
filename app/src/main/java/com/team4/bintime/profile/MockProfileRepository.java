@@ -116,6 +116,19 @@ public class MockProfileRepository implements ProfileRepository {
         }
     }
 
+    @Override
+    public void updateInterestTags(String expectedUid, List<String> tags, Callback<Void> callback) {
+        if (expectedUid == null || !expectedUid.equals(currentProfile.getUid())) {
+            if (callback != null) callback.onError("본인 프로필을 먼저 등록해 주세요"); return;
+        }
+        List<String> normalized = InterestTags.plain(tags);
+        ProfileValidator.Error error = ProfileValidator.validateRequiredTags(normalized);
+        if (error != null) { if (callback != null) callback.onError(error.getMessage()); return; }
+        currentProfile.setInterestTags(normalized);
+        publicProfiles.put(expectedUid, ProfileDocuments.toPublicProfile(currentProfile));
+        if (callback != null) callback.onSuccess(null);
+    }
+
     /** 저장되거나 {@link #putPublicProfile} 로 등록된 공개 프로필의 복사본. 없으면 null, 이메일은 항상 null. */
     @Override
     public void getPublicProfile(String uid, Callback<UserProfile> callback) {

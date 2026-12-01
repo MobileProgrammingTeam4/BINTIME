@@ -39,11 +39,9 @@ public class MatchAcceptedActivity extends AppCompatActivity {
         }
         setContentView(R.layout.activity_match_accepted);
         ((TextView) findViewById(R.id.acceptedMessage)).setText(getString(R.string.request_accepted_message, profile == null ? "상대방" : profile.name));
-        ((TextView) findViewById(R.id.time)).setText(RequestTabsController.timeLabel(item));
+        RequestTimeMatchBinder.bind(findViewById(android.R.id.content), item, mock);
         ((TextView) findViewById(R.id.duration)).setText(getString(R.string.request_accepted_duration,
                 MatchFilter.formatDuration(item.endMinute - item.startMinute)));
-        ((TextView) findViewById(R.id.reasons)).setText(profile == null ? "" : String.join("\n", profile.reasons));
-        findViewById(R.id.reasons).setVisibility(profile == null ? View.GONE : View.VISIBLE);
         LinearLayout tags = findViewById(R.id.acceptedTags);
         // Figma 확인 화면은 관심 태그 3개를 표시한다. 실제 프로필에서 가져온다.
         for (String label : profile == null ? java.util.Collections.<String>emptyList() : profile.tags.subList(0, Math.min(3, profile.tags.size()))) {

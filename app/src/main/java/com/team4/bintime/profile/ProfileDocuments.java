@@ -60,6 +60,13 @@ public final class ProfileDocuments {
         return doc;
     }
 
+    /** Tag-only update: never contains nickname, bio, email or other editable fields. */
+    public static Map<String, Object> interestTagUpdate(List<String> tags) {
+        Map<String, Object> update = new HashMap<>();
+        update.put(F_INTEREST_TAGS, InterestTags.plain(tags));
+        return update;
+    }
+
     /** users/{uid} 문서 → 프로필. 빠진 필드는 빈 값으로 둔다 (시연 값 주입 방지). */
     public static UserProfile fromDocument(String uid, Map<String, Object> data) {
         UserProfile profile = UserProfile.empty();

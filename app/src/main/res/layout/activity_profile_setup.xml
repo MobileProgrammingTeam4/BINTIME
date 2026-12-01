@@ -318,6 +318,11 @@
                 android:textSize="14sp" />
 
             <TextView
+                android:id="@+id/tvBioError"
+                style="@style/Widget.BinTime.ProfileError"
+                android:text="@string/profile_error_bio_required" />
+
+            <TextView
                 android:id="@+id/tvBioCount"
                 style="@style/Widget.BinTime.ProfileCaption"
                 android:layout_marginTop="8dp"
@@ -390,6 +395,11 @@
                 android:layout_marginTop="10dp"
                 app:chipSpacingHorizontal="8dp"
                 app:chipSpacingVertical="8dp" />
+
+            <TextView
+                android:id="@+id/tvTagsError"
+                style="@style/Widget.BinTime.ProfileError"
+                android:text="@string/profile_error_tags_required" />
 
         </LinearLayout>
     </ScrollView>

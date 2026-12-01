@@ -174,6 +174,30 @@ public final class FirebaseProfileRepository implements ProfileRepository {
         });
     }
 
+    @Override
+    public void updateInterestTags(String expectedUid, java.util.List<String> tags, Callback<Void> callback) {
+        FirebaseUser user = auth.getCurrentUser();
+        if (user == null || expectedUid == null || !expectedUid.equals(user.getUid())) {
+            fail(callback, "다시 로그인해 주세요"); return;
+        }
+        java.util.List<String> normalized = InterestTags.plain(tags);
+        ProfileValidator.Error error = ProfileValidator.validateRequiredTags(normalized);
+        if (error != null) { fail(callback, error.getMessage()); return; }
+        Map<String, Object> update = ProfileDocuments.interestTagUpdate(normalized);
+        update.put(ProfileDocuments.F_UPDATED_AT, FieldValue.serverTimestamp());
+        WriteBatch batch = db.batch();
+        batch.update(db.collection(ProfileDocuments.USERS).document(expectedUid), update);
+        batch.update(db.collection(ProfileDocuments.PUBLIC_PROFILES).document(expectedUid), update);
+        batch.commit().addOnCompleteListener(task -> {
+            FirebaseUser current = auth.getCurrentUser();
+            if (current == null || !expectedUid.equals(current.getUid())) {
+                fail(callback, "다시 로그인해 주세요"); return;
+            }
+            if (task.isSuccessful()) { if (callback != null) callback.onSuccess(null); }
+            else fail(callback, message(task.getException()));
+        });
+    }
+
     /** BT-030: 로그아웃 시 사진 캐시를 비운다(다음 계정이 이전 계정에서 받은 사진을 캐시로 보지 않게). */
     @Override
     public void clearSessionCaches() {

@@ -93,6 +93,7 @@ public class ProfileSetupActivity extends AppCompatActivity {
     private TextView tvGenderNotice;
     private EditText etBio;
     private TextView tvBioCount;
+    private TextView tvBioError, tvTagsError;
     private TextView tvAiFeedback;
     private TextView btnAiBio;
     private TextView tvAiTagsLabel;
@@ -201,6 +202,8 @@ public class ProfileSetupActivity extends AppCompatActivity {
         tvGenderNotice = findViewById(R.id.tvGenderNotice);
         etBio = findViewById(R.id.etBio);
         tvBioCount = findViewById(R.id.tvBioCount);
+        tvBioError = findViewById(R.id.tvBioError);
+        tvTagsError = findViewById(R.id.tvTagsError);
         tvAiFeedback = findViewById(R.id.tvAiFeedback);
         btnAiBio = findViewById(R.id.btnAiBio);
         tvAiTagsLabel = findViewById(R.id.tvAiTagsLabel);
@@ -393,6 +396,7 @@ public class ProfileSetupActivity extends AppCompatActivity {
         chip.setOnClickListener(v -> {
             if (!selectedTags.remove(tag)) selectedTags.add(tag);
             v.setSelected(selectedTags.contains(tag));
+            if (ProfileValidator.validateRequiredTags(selectedTags) == null) tvTagsError.setVisibility(View.GONE);
         });
         return chip;
     }
@@ -417,6 +421,8 @@ public class ProfileSetupActivity extends AppCompatActivity {
             @Override public void onTextChanged(CharSequence s, int start, int count, int after) {
                 int len = s != null ? s.length() : 0;
                 showCount(tvBioCount, len, ProfileValidator.BIO_MAX_LENGTH);
+                if (ProfileValidator.validateRequiredBio(s == null ? null : s.toString()) == null)
+                    tvBioError.setVisibility(View.GONE);
             }
             @Override public void afterTextChanged(Editable s) {}
         });
@@ -459,13 +465,20 @@ public class ProfileSetupActivity extends AppCompatActivity {
         String nickname = etNickname.getText().toString().trim();
         String department = tvDepartment.getText().toString().trim();
 
-        // 필수값(닉네임·학과)이 비어 있으면 저장·화면 이동을 하지 않고 안내만 표시한다.
+        // 신규·수정 모두 닉네임·학과·자기소개·관심 태그를 검증한 뒤에만 저장한다.
         ProfileValidator.Error nicknameError = ProfileValidator.validateNickname(nickname);
         ProfileValidator.Error departmentError = ProfileValidator.validateDepartment(department);
+        ProfileValidator.Error bioError = ProfileValidator.validateRequiredBio(etBio.getText().toString());
+        ProfileValidator.Error tagsError = ProfileValidator.validateRequiredTags(selectedTags);
         showFieldError(tvNicknameError, nicknameError);
         showFieldError(tvDepartmentError, departmentError);
-        if (nicknameError != null || departmentError != null) {
+        showFieldError(tvBioError, bioError);
+        showFieldError(tvTagsError, tagsError);
+        if (nicknameError != null || departmentError != null || bioError != null || tagsError != null) {
             if (nicknameError != null) etNickname.requestFocus();
+            else if (bioError != null) etBio.requestFocus();
+            else if (departmentError == null && tagsError != null)
+                tvTagsError.post(() -> ((android.widget.ScrollView) findViewById(R.id.scrollViewContent)).fullScroll(View.FOCUS_DOWN));
             Toast.makeText(this, R.string.profile_error_check_required, Toast.LENGTH_SHORT).show();
             return;
         }
@@ -502,6 +515,7 @@ public class ProfileSetupActivity extends AppCompatActivity {
             Toast.makeText(this, result.message, Toast.LENGTH_SHORT).show();
             return;
         }
+        com.team4.bintime.matching.MatchReasonCache.shared().clear();
         profile = result.saved;
         selectedPhotoUri = null;
         if (mode == MODE_CREATE) {
