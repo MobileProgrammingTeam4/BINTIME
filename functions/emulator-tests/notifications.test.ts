@@ -8,6 +8,7 @@ import { beforeAll, afterAll, beforeEach, describe, expect, it, vi } from "vites
 import { NotificationService } from "../src/notification/service";
 import { NotificationEvents } from "../src/notification/events";
 import { AvailabilityReminders } from "../src/notification/availability";
+import { logger } from "firebase-functions";
 
 const projectId = "demo-bintime-notifications", app = initializeApp({ projectId }, randomUUID()), db = getFirestore(app);
 let env: RulesTestEnvironment, clock = Date.parse("2026-11-24T09:59:00+09:00");
@@ -54,11 +55,17 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("BT-039 inbox, routing, FC
     expect(JSON.stringify(send.mock.calls[0][0])).not.toContain("actorUid");
   });
   it("transient FCM failures stop after three attempts; inbox is not rolled back", async () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(logger, "error").mockImplementation(() => {});
     await db.doc("notificationDevices/first").set({ uid: "a", token: "token_a" }); send.mockRejectedValue(new Error("offline"));
     const id = await service().emit("a", "one", { type: "message", targetId: "room" });
     for (let n = 0; n < 4; n++) { await service().deliver(id); clock += 180_000; }
     expect(send).toHaveBeenCalledTimes(3); expect((await db.doc(`notificationPushJobs/${id}`).get()).get("status")).toBe("FAILED");
     expect((await db.doc(`notifications/a/items/${id}`).get()).exists).toBe(true);
+    expect(warn).toHaveBeenCalledWith("notification_push_retry", { jobId: id, attempt: 3 });
+    expect(error).toHaveBeenCalledWith("notification_push_exhausted", { jobId: id, attempts: 3 });
+    expect(JSON.stringify([...warn.mock.calls, ...error.mock.calls])).not.toContain("token_a");
+    warn.mockRestore(); error.mockRestore();
   });
   it("early-ended appointments do not produce review notifications and invalid review authors are rejected", async () => {
     const events = new NotificationEvents(db, service());

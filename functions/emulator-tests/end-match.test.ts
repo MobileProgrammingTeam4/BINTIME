@@ -10,6 +10,7 @@ import { ChatLinkService } from "../src/chat/link";
 import { RoomStateService } from "../src/chat/roomState";
 import { MatchEndService } from "../src/requests/endMatch";
 import { createEndMatchCallable } from "../src/requests/endCallable";
+import { logger } from "firebase-functions";
 
 const projectId = "demo-bintime-end", id = "a".repeat(64), other = "b".repeat(64);
 const app = initializeApp({ projectId, databaseURL: `http://${process.env.FIREBASE_DATABASE_EMULATOR_HOST ?? "127.0.0.1:9000"}?ns=${projectId}` }, randomUUID());
@@ -95,6 +96,18 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_DA
     expect((await db.doc(`roomStateJobs/${id}`).get()).get("status")).toBe("PENDING");
     await rooms().retryBatch();
     expect((await rtdb.ref(`userChatRooms/a/${id}/status`).get()).val()).toBe("ENDED");
+  });
+  it("BT-059 failed room retries leave a trace and the durable job for a later run", async () => {
+    await new ChatLinkService(db, rtdb, now).link(id);
+    const mirror = rooms(), warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const sync = vi.spyOn(mirror, "sync").mockRejectedValue(new Error("private transport detail"));
+    await new MatchEndService(db, mirror, now).end(id, "a");
+    await mirror.retryBatch();
+    expect(warn).toHaveBeenCalledWith("room_state_retry_failed", { roomId: id });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("private transport detail");
+    expect((await db.doc(`roomStateJobs/${id}`).get()).get("status")).toBe("PENDING");
+    sync.mockRestore(); await mirror.retryBatch();
+    expect((await db.doc(`roomStateJobs/${id}`).get()).get("status")).toBe("DONE");
   });
   it("scheduled ending handles old dates, exact boundary and leaves future appointments", async () => {
     await seed(id, { meetingDate: "2026-11-23" }); await seed(other, { endMinute: 630 }); await seed("c".repeat(64), { endMinute: 631 });
