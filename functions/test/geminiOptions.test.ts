@@ -85,8 +85,8 @@ describe("작업별 모델 선택", () => {
     expect(deps.client.calls[0].thinkingLevel).toBeUndefined();
   });
 
-  it("analyzeTimetable 만 전용 모델 변수 + ULTRA_HIGH(thinking 기본값), 다른 AI 기능은 옵션 없음", () => {
-    expect(analyzeTimetableTask.geminiOptions).toEqual({ modelEnv: "GEMINI_MODEL_ANALYZE_TIMETABLE", mediaResolution: "ULTRA_HIGH" });
+  it("analyzeTimetable 만 전용 모델 변수 + ULTRA_HIGH + thinking LOW, 다른 AI 기능은 옵션 없음", () => {
+    expect(analyzeTimetableTask.geminiOptions).toEqual({ modelEnv: "GEMINI_MODEL_ANALYZE_TIMETABLE", mediaResolution: "ULTRA_HIGH", thinkingLevel: "LOW" });
     for (const task of [aiPingTask, generateProfileTask, evaluateMatchTask, recommendPlaceTask, suggestChatRepliesTask]) {
       expect(task.geminiOptions, task.name).toBeUndefined();
     }

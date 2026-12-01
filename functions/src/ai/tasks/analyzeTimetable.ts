@@ -158,6 +158,7 @@ export const analyzeTimetableTask: AiTask<AnalyzeTimetableInput, AnalyzeTimetabl
   input,
   output,
   // BT-048(#146): gemini-3.8-flash + ULTRA_HIGH(thinking 기본) 은 5장 한 호출에 43~71초가 걸렸다.
+  // thinking LOW 는 한 장 정확도 98.6%→91.0%, 최대 41초→12초, 5장 한 호출 약 75%(약 21초). 속도를 위해 LOW 를 쓴다.
   // #143 부터 timeoutMs 는 재시도까지 포함한 전체 시간이고 마감 504 는 재시도하지 않으므로 최악값도 100초다.
   // 함수 제한 120초(index.ts)에서 이미지 읽기·횟수 차감·검증 여유 약 20초, 앱 Callable 제한 130초(docs/BT-048.md).
   timeoutMs: 100_000,
@@ -166,7 +167,7 @@ export const analyzeTimetableTask: AiTask<AnalyzeTimetableInput, AnalyzeTimetabl
   // 400 "too many states for serving" 으로 거부한다(2026-11-18 운영 1회, 로컬 재현). 구조만 보내고
   // 범위·길이·개수는 위 output 스키마와 verify 가 검사한다.
   geminiSchema: "typesOnly",
-  geminiOptions: { modelEnv: "GEMINI_MODEL_ANALYZE_TIMETABLE", mediaResolution: "ULTRA_HIGH" },
+  geminiOptions: { modelEnv: "GEMINI_MODEL_ANALYZE_TIMETABLE", mediaResolution: "ULTRA_HIGH", thinkingLevel: "LOW" },
   authorize: async ({ imagePaths }, ctx, deps) => {
     checkPaths(imagePaths, ctx.uid);
     // mock 모드(에뮬레이터·앱 개발)는 Storage 를 읽지 않는다.
