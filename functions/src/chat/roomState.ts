@@ -3,6 +3,7 @@ import { Timestamp, type Firestore } from "firebase-admin/firestore";
 import type { Database } from "firebase-admin/database";
 import { ChatLeaveService } from "./leave";
 import { chatPairKey } from "./pair";
+import { logger } from "firebase-functions";
 
 /** Durable mirror of match aggregation. Never changes members, messages, hidden or write permission.
  * BT-043 must share roomStateLeaseUntil and pendingMatchId before changing room membership.
@@ -65,9 +66,11 @@ export class RoomStateService {
     const jobs = await this.db.collection("roomStateJobs").where("status", "in", ["PENDING", "RUNNING"])
       .where("nextAttemptAt", "<=", Timestamp.fromDate(this.now())).limit(20).get();
     for (const job of jobs.docs) {
-      try { await this.sync(job.id, job.get("participantUids")); } catch { /* durable job remains retryable */ }
+      try { await this.sync(job.id, job.get("participantUids")); }
+      catch { logger.warn("room_state_retry_failed", { roomId: job.id }); }
     }
     // BT-043: RTDB 나가기 반영 뒤 chatRoomLinks 갱신이 실패한 작업을 같은 주기에 마저 처리한다.
-    try { await new ChatLeaveService(this.db, this.rtdb, this.now).retryBatch(); } catch { /* next tick */ }
+    try { await new ChatLeaveService(this.db, this.rtdb, this.now).retryBatch(); }
+    catch { logger.warn("chat_leave_retry_batch_failed"); }
   }
 }

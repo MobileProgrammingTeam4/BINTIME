@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { Timestamp, type Firestore } from "firebase-admin/firestore";
 import type { Messaging, MulticastMessage } from "firebase-admin/messaging";
+import { logger } from "firebase-functions";
 
 export const KINDS = ["message", "request", "accepted", "availability", "reviewWrite", "reviewReceived"] as const;
 export type NotificationKind = typeof KINDS[number];
@@ -39,12 +40,16 @@ export class NotificationService {
       if (expiresAt instanceof Timestamp && now.getTime() > expiresAt.toMillis()) { tx.update(ref, { status: "SKIPPED", nextAttemptAt: null }); return null; }
       if (next instanceof Timestamp && next.toMillis() > now.getTime()) return null;
       const attempts = Number(job.get("attempts") || 0);
-      if (attempts >= 3) { tx.update(ref, { status: "FAILED", nextAttemptAt: null }); return null; }
+      if (attempts >= 3) { tx.update(ref, { status: "FAILED", nextAttemptAt: null }); return { exhausted: true } as const; }
       tx.update(ref, { status: "SENDING", attempts: attempts + 1, nextAttemptAt: Timestamp.fromMillis(now.getTime() + 120_000) });
       return { uid: job.get("uid") as string, id: job.get("notificationId") as string, attempt: attempts + 1,
         expiresAt: expiresAt instanceof Timestamp ? expiresAt.toMillis() : null };
     });
     if (!claim) return;
+    if ("exhausted" in claim) {
+      logger.error("notification_push_exhausted", { jobId, attempts: 3 });
+      return;
+    }
     // #132(BT-045): 이 전송기가 잡은 시도(SENDING·attempts)일 때만 결과를 쓴다. 그 사이 탈퇴가 SKIPPED 로 끝냈거나
     // 다른 전송기가 lease 만료 뒤 다시 잡았으면 덮어쓰지 않는다.
     const finish = (patch: Record<string, unknown>) => this.db.runTransaction(async tx => {
@@ -87,8 +92,10 @@ export class NotificationService {
         } else transient = true;
       }
       await finish({ status: transient ? "PENDING" : "SENT", nextAttemptAt: transient ? Timestamp.fromMillis(this.now().getTime() + 60_000) : null });
+      if (transient) logger.warn("notification_push_retry", { jobId, attempt: claim.attempt });
     } catch {
       await finish({ status: "PENDING", nextAttemptAt: Timestamp.fromMillis(this.now().getTime() + 60_000) });
+      logger.warn("notification_push_retry", { jobId, attempt: claim.attempt });
     }
   }
 
