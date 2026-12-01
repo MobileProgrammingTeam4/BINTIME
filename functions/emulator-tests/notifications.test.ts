@@ -71,6 +71,29 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("BT-039 inbox, routing, FC
     const notices = await db.collection("notifications/a/items").get(); expect(notices.size).toBe(1);
     expect(JSON.stringify(notices.docs[0].data())).not.toContain("PRIVATE");
   });
+  it("BT-058 duplicate request/accept/end events notify only their intended recipients", async () => {
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    try {
+      const events = new NotificationEvents(db, service());
+      const request = { fromUid: "a", toUid: "b", status: "PENDING", meetingDate: "2026-11-24", endMinute: 690 };
+      await db.doc("matchRequests/flow").set(request);
+      await Promise.all([events.requestCreated("flow", request), events.requestCreated("flow", request)]);
+      expect((await db.collection("notifications/a/items").get()).size).toBe(0);
+      expect((await db.collection("notifications/b/items").get()).docs.map(d => d.get("type"))).toEqual(["request"]);
+      await db.doc("matchRequests/flow").update({ status: "ACCEPTED" });
+      const match = { status: "ACTIVE", participantUids: ["a", "b"] };
+      await Promise.all([events.matchChanged("flow", undefined, match), events.matchChanged("flow", undefined, match)]);
+      await events.requestCreated("flow", request); // delayed create must not reopen a terminal request
+      const ended = { ...match, status: "ENDED", reviewEligible: true };
+      await Promise.all([events.matchChanged("flow", match, ended), events.matchChanged("flow", match, ended)]);
+      await events.matchChanged("flow", ended, ended);
+      for (const [uid, types] of [["a", ["accepted", "reviewWrite"]], ["b", ["request", "reviewWrite"]]] as const) {
+        expect((await db.collection(`notifications/${uid}/items`).get()).docs.map(d => d.get("type")).sort()).toEqual([...types].sort());
+      }
+      expect((await db.collection("notificationPushJobs").get()).size).toBe(4);
+      expect((await db.collection("notifications/outsider/items").get()).empty).toBe(true);
+    } finally { vi.restoreAllMocks(); }
+  });
   async function seedAvailability() {
     await db.doc("availability/a").set({ sourceRevision: 1, slots: [{ dayOfWeek: 2, startMinute: 600, endMinute: 690 }] });
     await db.doc("timetables/a").set({ revision: 1 });

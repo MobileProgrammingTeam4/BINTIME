@@ -88,6 +88,16 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("BT-031 요청 정책과 �
     expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
     expect((await db.collection("matches").get()).size).toBe(1);
   });
+  it("BT-058 같은 요청을 동시에 중복 수락해도 동일한 매칭 한 건만 반환한다", async () => {
+    const request = await create("u0", "u1");
+    const results = await Promise.all(Array.from({ length: 4 }, () =>
+      service.respond("u1", { requestId: request.id, action: "ACCEPTED" })));
+    expect(results.every(result => result.status === "ACCEPTED" && result.id === request.id)).toBe(true);
+    expect((await db.collection("matches").get()).size).toBe(1);
+    expect((await db.doc(`matches/${request.id}`).get()).data()).toMatchObject({
+      requestId: request.id, participantUids: ["u0", "u1"], startMinute: 600, endMinute: 690,
+    });
+  });
   it("수락·취소 경합은 하나의 종결 상태만 남는다", async () => {
     const first = await create("u0", "u1");
     await Promise.allSettled([service.cancel("u0", first.id), service.respond("u1", { requestId: first.id, action: "ACCEPTED" })]);
