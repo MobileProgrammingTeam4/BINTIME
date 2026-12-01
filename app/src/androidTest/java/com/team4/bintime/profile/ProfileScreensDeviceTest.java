@@ -9,13 +9,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.graphics.Bitmap;
-import android.graphics.Rect;
 import android.view.View;
-import android.view.ViewParent;
 import android.widget.EditText;
-import android.widget.ScrollView;
 
-import androidx.core.widget.NestedScrollView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -172,6 +168,26 @@ public class ProfileScreensDeviceTest {
         }
     }
 
+    @Test
+    public void clippedChildInsideScrollDoesNotPassReachability() {
+        MockAuthRepository.shared().signOut();
+        try (ActivityScenario<OnboardingActivity> s = ActivityScenario.launch(OnboardingActivity.class)) {
+            s.onActivity(a -> {
+                android.widget.ScrollView scroll = new android.widget.ScrollView(a);
+                android.widget.FrameLayout clip = new android.widget.FrameLayout(a);
+                android.widget.TextView target = new android.widget.TextView(a);
+                target.setId(R.id.tvOnboardingTitle);
+                target.setText("잘린 테스트 문구");
+                clip.addView(target, new android.widget.FrameLayout.LayoutParams(200, 100));
+                scroll.addView(clip, new android.widget.ScrollView.LayoutParams(200, 20));
+                a.setContentView(scroll);
+            });
+            idle();
+            s.onActivity(a -> org.junit.Assert.assertThrows(AssertionError.class,
+                    () -> assertReachable(a, R.id.tvOnboardingTitle)));
+        }
+    }
+
     // ── 도우미 ────────────────────────────────────────────────
 
     private static <A extends Activity> void rotate(ActivityScenario<A> s, int orientation) throws Exception {
@@ -180,28 +196,14 @@ public class ProfileScreensDeviceTest {
         idle();
     }
 
-    /** 뷰가 보이면서 창 안에 완전히 들어오거나, 스크롤 컨테이너 안에 있어 스크롤로 닿을 수 있어야 한다. */
+    /** 스크롤을 실제 적용한 뒤 뷰 전체가 창 안에 보이는지 확인한다. */
     private static void assertReachable(Activity a, int id) {
-        View view = a.findViewById(id);
-        assertTrue("뷰 없음: " + a.getResources().getResourceEntryName(id), view != null && view.isShown());
-        if (insideScroll(view)) return;
-        Rect visible = new Rect();
-        boolean any = view.getGlobalVisibleRect(visible);
-        assertTrue("화면 밖: " + a.getResources().getResourceEntryName(id),
-                any && visible.width() == view.getWidth() && visible.height() == view.getHeight());
+        com.team4.bintime.common.ReachabilityAssertions.assertReachable(a.findViewById(id));
     }
 
     private static void assertDescribed(Activity a, int id) {
         CharSequence d = a.findViewById(id).getContentDescription();
         assertTrue("접근성 설명 없음: " + a.getResources().getResourceEntryName(id), d != null && d.length() > 0);
-    }
-
-    private static boolean insideScroll(View view) {
-        for (ViewParent p = view.getParent(); p instanceof View; p = p.getParent()) {
-            if (p instanceof ScrollView || p instanceof NestedScrollView
-                    || p instanceof androidx.recyclerview.widget.RecyclerView) return true;
-        }
-        return false;
     }
 
     private static String suffix(int orientation) {
