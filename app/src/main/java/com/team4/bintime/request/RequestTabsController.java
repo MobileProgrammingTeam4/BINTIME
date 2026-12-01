@@ -135,11 +135,8 @@ public final class RequestTabsController {
         profileButton.setOnClickListener(profileFailed ? v -> profiles.retry(item.profileUid)
                 : v -> fragment.startActivity(ProfileDetailActivity.intent(v.getContext(), item.profileUid, Collections.emptySet())));
         // 시간 요약은 후보의 현재 공강 대신 요청 스냅샷을 표시한다.
-        text(card, R.id.time, timeLabel(item));
-        text(card, R.id.duration, MatchFilter.formatDuration(item.endMinute - item.startMinute) + " 겹침");
-        text(card, R.id.reasons, profile == null ? "" : String.join("\n", profile.reasons));
+        RequestTimeMatchBinder.bind(card, item, repository.isMock());
         text(card, R.id.requestIntro, actual != null ? actual.getBio() : profile == null ? "" : profile.intro);
-        card.findViewById(R.id.reasons).setVisibility(profile == null ? View.GONE : View.VISIBLE);
         card.findViewById(R.id.requestIntro).setVisibility(profile == null && actual == null ? View.GONE : View.VISIBLE);
         LinearLayout tags = card.findViewById(R.id.requestTags);
         addTag(tags, item.purpose, true);

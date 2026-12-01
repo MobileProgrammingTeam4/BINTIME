@@ -74,6 +74,7 @@ public class MatchSearchMapperTest {
         assertEquals(2, c.grade);
         assertEquals(90, c.overlapMinutes());
         assertEquals("11/17(화)", c.dayLabel);
+        assertEquals("2026-11-17", c.meetingDate);
         assertEquals(Arrays.asList("#카페", "#산책"), c.tags);
         assertEquals(MatchCandidate.NO_SCORE, c.matchRate);
         assertFalse(c.hasScore());
@@ -113,9 +114,10 @@ public class MatchSearchMapperTest {
         assertEquals(Arrays.asList("공강이 길게 겹쳐요", "추천 활동: 카페"), c.reasons);
         raw.put("score", 150);
         assertEquals(100, MatchSearchMapper.toCandidate(raw, new UserProfile(), 2, "2026-11-16").matchRate);
-        raw.remove("reasons"); // 이유가 없어도 추천 활동 줄은 붙는다
-        assertEquals(Collections.singletonList("추천 활동: 카페"),
-                MatchSearchMapper.toCandidate(raw, new UserProfile(), 2, "2026-11-16").reasons);
+        raw.remove("reasons"); // 추천 활동만으로 상세형을 만들지 않는다.
+        assertTrue(MatchSearchMapper.toCandidate(raw, new UserProfile(), 2, "2026-11-16").reasons.isEmpty());
+        raw.put("reasons", Arrays.asList(" ", ""));
+        assertTrue(MatchSearchMapper.toCandidate(raw, new UserProfile(), 2, "2026-11-16").reasons.isEmpty());
     }
 
     @Test

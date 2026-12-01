@@ -38,6 +38,11 @@ public interface ProfileRepository {
     /** 필수값 검증 후 저장. 로그인한 본인 UID 의 프로필만 저장할 수 있다. */
     void saveProfile(UserProfile profile, Callback<Void> callback);
 
+    /** 필터에서 관심 태그만 변경한다(0개 허용). 본인·공개 프로필을 함께 갱신하고 다른 필드는 보존한다. */
+    default void updateInterestTags(String expectedUid, List<String> tags, Callback<Void> callback) {
+        if (callback != null) callback.onError("관심 태그를 저장할 수 없어요. 다시 시도해 주세요");
+    }
+
     /** 프로필 생성을 마친 계정인지. 앱 재시작·재로그인 시 가입 단계 복귀 여부를 정한다. */
     void hasCompletedProfile(String uid, Callback<Boolean> callback);
 

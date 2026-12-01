@@ -36,11 +36,12 @@ final class FirebaseMatchSearchRepository implements MatchSearchRepository {
         // shortcut: 검색할 때마다 설정을 덮어쓴다, 스위치를 다른 탭에서 바꾸면 매칭 탭에 돌아올 때 반영된다
         db.collection("matchSettings").document(uid).set(settings)
                 .onSuccessTask(v -> functions.getHttpsCallable("searchMatches").call())
-                .addOnSuccessListener(r -> onResponse(r.getData(), callback))
+                .addOnSuccessListener(r -> onResponse(uid, r.getData(), callback))
                 .addOnFailureListener(e -> callback.onError("매칭 후보를 불러오지 못했어요."));
     }
 
-    private void onResponse(Object data, Callback callback) {
+    private void onResponse(String uid, Object data, Callback callback) {
+        if (!uid.equals(AuthRepositories.currentUid())) return;
         Map<?, ?> response = data instanceof Map ? (Map<?, ?>) data : null;
         Status status = MatchSearchMapper.status(response);
         if (status == null) {
@@ -60,6 +61,7 @@ final class FirebaseMatchSearchRepository implements MatchSearchRepository {
             reads.add(db.collection(ProfileDocuments.PUBLIC_PROFILES).document((String) raw.get("candidateId")).get());
         }
         Tasks.whenAllComplete(reads).addOnSuccessListener(done -> {
+            if (!uid.equals(AuthRepositories.currentUid())) return;
             List<MatchCandidate> cards = new ArrayList<>();
             for (int i = 0; i < raws.size(); i++) {
                 Task<DocumentSnapshot> read = reads.get(i);
@@ -68,6 +70,7 @@ final class FirebaseMatchSearchRepository implements MatchSearchRepository {
                 cards.add(MatchSearchMapper.toCandidate(raws.get(i),
                         ProfileDocuments.fromDocument(read.getResult().getId(), read.getResult().getData()), dayOfWeek, today));
             }
+            for (MatchCandidate card : cards) MatchReasonCache.shared().remember(uid, false, card, System.currentTimeMillis());
             callback.onResult(new Result(Status.OK, slotLabel, cards));
         });
     }

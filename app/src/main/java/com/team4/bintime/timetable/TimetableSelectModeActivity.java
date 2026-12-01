@@ -60,7 +60,7 @@ public class TimetableSelectModeActivity extends AppCompatActivity {
                         new TimetableDraft(Collections.emptyList()).markReplacesExisting()));
                 return;
             }
-            // 가입 중: 이미 저장한 시간표가 있으면 이어서 수정, 없으면 예시 수업 하나로 시작한다.
+            // 가입 중: 이미 저장한 시간표가 있으면 이어서 수정, 없으면 빈 초안으로 시작한다.
             if (loadingDraft) return;
             loadingDraft = true;
             setManualInputEnabled(false);
@@ -72,8 +72,7 @@ public class TimetableSelectModeActivity extends AppCompatActivity {
                             if (isFinishing() || isDestroyed()) return;
                             setManualInputEnabled(true);
                             TimetableDraft draft = timetable == null || timetable.getCourseCount() == 0
-                                    ? new TimetableDraft(Collections.singletonList(
-                                            new Course("컴퓨터 구조론", "공학관 302호", "월", "10:00", "11:30")))
+                                    ? new TimetableDraft(Collections.emptyList())
                                             .markReplacesExisting()
                                     : TimetableDraftMapper.toDraft(timetable);
                             registration.launch(TimetableDraft.open(TimetableSelectModeActivity.this,

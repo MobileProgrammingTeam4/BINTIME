@@ -70,6 +70,8 @@ public class MatchingFragment extends Fragment {
     private String searchError;
     /** 늦게 도착한 이전 검색 응답을 버리기 위한 순번 */
     private int searchSeq;
+    private int profileTagsSeq;
+    private boolean profileTagsLoading;
     @Nullable private String inFlightKey;
 
     @Override
@@ -99,6 +101,7 @@ public class MatchingFragment extends Fragment {
         filterLauncher = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
             if (result.getResultCode() == android.app.Activity.RESULT_OK && result.getData() != null) {
                 filter = (MatchFilter) result.getData().getSerializableExtra(FilterActivity.EXTRA_FILTER);
+                profileTagsSeq++; profileTagsLoading = false;
                 if (getView() != null) reload();
             }
         });
@@ -221,6 +224,7 @@ public class MatchingFragment extends Fragment {
         if (sortMenu != null) sortMenu.dismiss();
         sortMenu = null;
         super.onDestroyView();
+        profileTagsSeq++; profileTagsLoading = false;
         recycler.setAdapter(null);
         requestTabs = null;
         requestContent = null;
@@ -235,6 +239,34 @@ public class MatchingFragment extends Fragment {
 
     /** 스위치·필터를 저장하고 다시 검색한다. 결과가 오면 render(). */
     private void reload() {
+        if (getView() == null) return;
+        // Switching OFF must not wait for a slow profile read or leave server matching ON.
+        if (!((MainActivity)requireActivity()).isMatchingOn()) {
+            profileTagsSeq++; profileTagsLoading = false; searchWithProfileTags(); return;
+        }
+        if (profileTagsLoading) return;
+        profileTagsLoading = true;
+        int visit = ++profileTagsSeq;
+        String uid = com.team4.bintime.auth.AuthRepositories.get(requireContext()).getCurrentUid();
+        com.team4.bintime.profile.ProfileRepositories.get(requireContext()).getProfile(uid,
+                new com.team4.bintime.profile.ProfileRepository.Callback<com.team4.bintime.profile.UserProfile>() {
+            private boolean current() { return getView() != null && visit == profileTagsSeq
+                    && java.util.Objects.equals(uid, com.team4.bintime.auth.AuthRepositories.currentUid()); }
+            @Override public void onSuccess(com.team4.bintime.profile.UserProfile profile) {
+                if (!current()) return;
+                profileTagsLoading = false;
+                filter.tags = new java.util.LinkedHashSet<>(com.team4.bintime.profile.InterestTags.chips(
+                        profile == null ? Collections.emptyList() : profile.getInterestTags()));
+                searchWithProfileTags();
+            }
+            @Override public void onError(String message) {
+                if (!current()) return;
+                profileTagsLoading = false; inFlightKey = null; result = null; searchError = message; render();
+            }
+        });
+    }
+
+    private void searchWithProfileTags() {
         boolean matchingOn = ((MainActivity) requireActivity()).isMatchingOn();
         // 같은 조건 검색이 이미 진행 중이면 그 결과를 기다린다(필터 복귀·화면 복귀가 겹쳐 AI 평가가 두 번 되는 것 방지, BT-049).
         String key = matchingOn + "|" + filter.minOverlapMinutes + "|" + filter.purpose + "|" + filter.tags;

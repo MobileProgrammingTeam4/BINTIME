@@ -30,6 +30,8 @@
         <item name="android:layout_marginTop">4dp</item>
         <item name="android:textColor">@color/action_primary</item>
         <item name="android:visibility">gone</item>
+        <!-- BT-055: 오류가 나타나면 스크린 리더가 읽는다 -->
+        <item name="android:accessibilityLiveRegion">polite</item>
     </style>
 
     <!-- 마이 SettingsRow (Figma 27:1897): h64 px16 gap12, 아이콘 20, Body M 14, chevron-right 20 -->
