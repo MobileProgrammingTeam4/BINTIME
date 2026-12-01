@@ -72,6 +72,22 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("#166 후속 프로필 필
     await assertFails(save({ grade: 3 }));
   });
 
+  it("관심 태그 한 칸은 1~20자 문자열만 허용한다(생성·수정 모두, #169 리뷰 D)", async () => {
+    const save = (tags: unknown[]) => setDoc(doc(me(), `publicProfiles/${ME}`), publicDoc({ interestTags: tags }));
+    await assertSucceeds(save(["가".repeat(20), "카페"]));
+    await assertFails(save([{ arbitrary: "nested-value" }]));
+    await assertFails(save(["가".repeat(100_000)]));
+    await assertFails(save(["가".repeat(21)]));
+    await assertFails(save([""]));
+    await assertFails(save([3]));
+    // 20번째 칸까지 검사한다.
+    await assertFails(save([...Array.from({ length: 19 }, (_, i) => `태그${i}`), "가".repeat(21)]));
+    // 수정에서도 같다(전체·공개 프로필).
+    await assertSucceeds(setDoc(doc(me(), `users/${ME}`), userDoc()));
+    await assertFails(updateDoc(doc(me(), `users/${ME}`), { interestTags: [{ arbitrary: "nested-value" }] }));
+    await assertFails(updateDoc(doc(me(), `publicProfiles/${ME}`), { interestTags: ["가".repeat(100_000)] }));
+  });
+
   it("완료 표시는 true/false, 수정 시각은 시각 값만 허용한다", async () => {
     await assertFails(setDoc(doc(me(), `users/${ME}`), userDoc({ profileCompleted: "yes" })));
     await assertFails(setDoc(doc(me(), `users/${ME}`), userDoc({ updatedAt: "2026-12-01" })));
