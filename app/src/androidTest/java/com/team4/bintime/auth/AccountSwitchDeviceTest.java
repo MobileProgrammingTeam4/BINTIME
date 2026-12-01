@@ -50,7 +50,17 @@ import static org.junit.Assert.*;
 @RunWith(AndroidJUnit4.class)
 public class AccountSwitchDeviceTest {
     private static final String PROJECT = BinTimeTestRunner.EMULATOR_PROJECT;
-    private static final String HOST = "10.0.2.2";
+    /** AVD 는 10.0.2.2. 실제 폰은 adb reverse 뒤 -e firebaseHost 127.0.0.1 로 실행한다(docs/BT-054.md §4). */
+    private String host;
+
+    private static String hostArgument() {
+        String host = InstrumentationRegistry.getArguments().getString("firebaseHost", "10.0.2.2");
+        // 로컬 에뮬레이터 주소만 허용한다(운영·외부 주소로 보내지 않는다).
+        if (!host.equals("10.0.2.2") && !host.equals("127.0.0.1") && !host.equals("localhost")) {
+            throw new IllegalArgumentException("local emulator host only");
+        }
+        return host;
+    }
 
     private Context context;
     private FirebaseAuth auth;
@@ -60,16 +70,17 @@ public class AccountSwitchDeviceTest {
     private final String run = UUID.randomUUID().toString().substring(0, 8);
 
     @Before public void localOnly() throws Exception {
+        host = hostArgument(); // 러너가 인자를 등록한 뒤에 읽는다.
         context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         BinTimeTestRunner.requireEmulatorMode();
         assertEquals(PROJECT, FirebaseApp.getInstance().getOptions().getProjectId());
         if (android.os.Build.VERSION.SDK_INT >= 33) InstrumentationRegistry.getInstrumentation().getUiAutomation()
                 .grantRuntimePermission(context.getPackageName(), android.Manifest.permission.POST_NOTIFICATIONS);
-        auth = FirebaseAuth.getInstance(); auth.useEmulator(HOST, 9099); auth.signOut();
+        auth = FirebaseAuth.getInstance(); auth.useEmulator(host, 9099); auth.signOut();
         db = FirebaseFirestore.getInstance();
-        db.setFirestoreSettings(new FirebaseFirestoreSettings.Builder().setHost(HOST + ":8080")
+        db.setFirestoreSettings(new FirebaseFirestoreSettings.Builder().setHost(host + ":8080")
                 .setSslEnabled(false).setPersistenceEnabled(false).build());
-        FirebaseFunctions.getInstance("asia-northeast3").useEmulator(HOST, 5001);
+        FirebaseFunctions.getInstance("asia-northeast3").useEmulator(host, 5001);
         repo = AuthRepositories.get(context);
         assertTrue("Firebase 저장소로 시작해야 한다", repo instanceof FirebaseAuthRepository);
     }
@@ -195,7 +206,7 @@ public class AccountSwitchDeviceTest {
 
     /** 에뮬레이터가 "보낸" 로그인 링크 중 이 이메일의 마지막 것. */
     private String latestLink(String email) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL("http://" + HOST + ":9099/emulator/v1/projects/"
+        HttpURLConnection conn = (HttpURLConnection) new URL("http://" + host + ":9099/emulator/v1/projects/"
                 + PROJECT + "/oobCodes").openConnection();
         try (InputStream in = conn.getInputStream()) {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -218,7 +229,7 @@ public class AccountSwitchDeviceTest {
 
     /** 규칙을 거치지 않는 에뮬레이터 owner 토큰으로 합성 문서를 넣는다(로컬 에뮬레이터에만 보냄). */
     private void seed(String path, JSONObject fields) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL("http://" + HOST + ":8080/v1/projects/" + PROJECT
+        HttpURLConnection conn = (HttpURLConnection) new URL("http://" + host + ":8080/v1/projects/" + PROJECT
                 + "/databases/(default)/documents/" + path).openConnection();
         conn.setRequestMethod("PATCH"); conn.setRequestProperty("Authorization", "Bearer owner");
         conn.setRequestProperty("Content-Type", "application/json"); conn.setDoOutput(true);
