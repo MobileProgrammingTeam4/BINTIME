@@ -1,0 +1,231 @@
+package com.team4.bintime.profile;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.graphics.Bitmap;
+import android.graphics.Rect;
+import android.view.View;
+import android.view.ViewParent;
+import android.widget.EditText;
+import android.widget.ScrollView;
+
+import androidx.core.widget.NestedScrollView;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.team4.bintime.MainActivity;
+import com.team4.bintime.R;
+import com.team4.bintime.auth.AuthRepositories;
+import com.team4.bintime.auth.EmailAuthActivity;
+import com.team4.bintime.auth.MockAuthRepository;
+import com.team4.bintime.auth.OnboardingActivity;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.util.Arrays;
+
+/**
+ * BT-055 온보딩·인증·프로필·마이·차단 목록 화면을 세로·가로, 긴 입력·오류 상태로 띄워
+ * 주요 버튼이 화면 밖으로 잘리지 않고(보이거나 스크롤로 닿음) 오류 문구가 보이는지 확인하고 화면을 남긴다.
+ * Mock 전용(FirebaseApp 없음): 운영 계정·데이터에 영향이 없다.
+ * 스크린샷: /sdcard/Android/data/com.team4.bintime/files/bt055-qa/
+ */
+@RunWith(AndroidJUnit4.class)
+public class ProfileScreensDeviceTest {
+
+    private static final String EMAIL = "bt055.qa@kookmin.ac.kr";
+    private static final String LONG_NAME = "가나다라마바사아자차"; // 닉네임 최대 10자
+    private static final String LONG_BIO = repeat("공강에 같이 스터디하고 밥 먹을 사람을 찾아요. ", 6).substring(0, 150);
+    private static final int[] ORIENTATIONS = {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE};
+
+    private Context context;
+
+    @Before
+    public void mockOnly() {
+        context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        assertFalse(AuthRepositories.isFirebaseEnabled(context));
+    }
+
+    @After
+    public void restore() {
+        if (MockAuthRepository.shared().isSignedIn()) {
+            // 이 테스트 계정(Mock)의 팝업 숨김 설정만 되돌린다.
+            new com.team4.bintime.notification.NotificationPreferences(context).suppressToday(false);
+        }
+        MockAuthRepository.shared().signOut();
+    }
+
+    @Test
+    public void signedOutScreensFitInBothOrientations() throws Exception {
+        MockAuthRepository.shared().signOut();
+        for (int orientation : ORIENTATIONS) {
+            String suffix = suffix(orientation);
+            try (ActivityScenario<OnboardingActivity> s = ActivityScenario.launch(OnboardingActivity.class)) {
+                rotate(s, orientation);
+                s.onActivity(a -> {
+                    assertReachable(a, R.id.btnStart);
+                    assertReachable(a, R.id.tvOnboardingTitle); // 가로에서 제목이 버튼 뒤로 잘리지 않는다
+                });
+                capture("01-onboarding-" + suffix);
+            }
+            try (ActivityScenario<EmailAuthActivity> s = ActivityScenario.launch(EmailAuthActivity.class)) {
+                rotate(s, orientation);
+                s.onActivity(a -> {
+                    EditText email = a.findViewById(R.id.etEmail);
+                    email.setText("very.long.student.address.for.testing@kookmin.ac.kr");
+                    email.requestFocus();
+                    a.getSystemService(android.view.inputmethod.InputMethodManager.class)
+                            .showSoftInput(email, 0);
+                });
+                Thread.sleep(1200); // 키보드가 올라온 뒤 크기 조정(adjustResize)
+                s.onActivity(a -> {
+                    assertReachable(a, R.id.btnPrimaryAction);
+                    assertReachable(a, R.id.etEmail);
+                    assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE,
+                            a.findViewById(R.id.tvEmailHelper).getAccessibilityLiveRegion());
+                    assertDescribed(a, R.id.btnBack);
+                });
+                capture("02-email-keyboard-" + suffix);
+            }
+        }
+    }
+
+    @Test
+    public void signedInScreensFitWithLongTextAndErrors() throws Exception {
+        MockAuthRepository auth = MockAuthRepository.shared();
+        auth.sendSignInLink(EMAIL, null);
+        auth.verifySignInLink(EMAIL, auth.getIssuedLinkForDemo(), null);
+        assertTrue(auth.isSignedIn());
+        // Mock 받은 요청 팝업이 마이 화면을 가리지 않게 이 계정의 오늘 팝업을 숨긴다(설정은 계정별).
+        new com.team4.bintime.notification.NotificationPreferences(context).suppressToday(true);
+        UserProfile profile = UserProfile.createDefault();
+        profile.setUid(auth.getCurrentUid());
+        profile.setEmail(EMAIL);
+        profile.setNickname(LONG_NAME);
+        profile.setBio(LONG_BIO);
+        profile.setInterestTags(Arrays.asList("스터디", "밥약", "운동", "카페", "산책", "게임", "독서", "영화"));
+        MockProfileRepository.shared().saveProfile(profile, null);
+
+        for (int orientation : ORIENTATIONS) {
+            String suffix = suffix(orientation);
+            Intent create = new Intent(context, ProfileSetupActivity.class)
+                    .putExtra(ProfileSetupActivity.EXTRA_MODE, ProfileSetupActivity.MODE_CREATE)
+                    .putExtra(ProfileSetupActivity.EXTRA_USER_EMAIL, EMAIL);
+            try (ActivityScenario<ProfileSetupActivity> s = ActivityScenario.launch(create)) {
+                rotate(s, orientation);
+                s.onActivity(a -> {
+                    ((EditText) a.findViewById(R.id.etNickname)).setText("");
+                    ((EditText) a.findViewById(R.id.etBio)).setText(LONG_BIO);
+                    a.findViewById(R.id.btnSubmit).performClick(); // 닉네임·학과 비어 있음 → 오류 표시
+                });
+                idle();
+                s.onActivity(a -> {
+                    assertEquals(View.VISIBLE, a.findViewById(R.id.tvNicknameError).getVisibility());
+                    assertEquals(View.VISIBLE, a.findViewById(R.id.tvDepartmentError).getVisibility());
+                    assertReachable(a, R.id.btnSubmit);
+                    assertReachable(a, R.id.tvBioCount);
+                    // 오류는 스크린 리더가 읽고, 글자 수는 문장으로 읽는다.
+                    assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE,
+                            a.findViewById(R.id.tvNicknameError).getAccessibilityLiveRegion());
+                    assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE,
+                            a.findViewById(R.id.tvDepartmentError).getAccessibilityLiveRegion());
+                    assertEquals("0/10", ((android.widget.TextView) a.findViewById(R.id.tvNicknameCount)).getText().toString());
+                    assertEquals("최대 150자 중 150자 입력", a.findViewById(R.id.tvBioCount).getContentDescription().toString());
+                    assertEquals("학과를 선택해 주세요",
+                            ((android.widget.TextView) a.findViewById(R.id.tvDepartmentError)).getText().toString());
+                    assertDescribed(a, R.id.btnBack);
+                });
+                capture("03-profile-errors-" + suffix);
+            }
+            try (ActivityScenario<MainActivity> s = ActivityScenario.launch(MainActivity.class)) {
+                s.onActivity(a -> ((BottomNavigationView) a.findViewById(R.id.bottomNav)).setSelectedItemId(R.id.nav_my));
+                rotate(s, orientation);
+                s.onActivity(a -> ((BottomNavigationView) a.findViewById(R.id.bottomNav)).setSelectedItemId(R.id.nav_my));
+                Thread.sleep(2500); // 앞 화면의 토스트가 사라진 뒤 찍는다
+                idle();
+                s.onActivity(a -> {
+                    assertDescribed(a, R.id.imgMyPhoto);
+                    assertEquals(LONG_NAME, ((android.widget.TextView) a.findViewById(R.id.tvMyName)).getText().toString());
+                    assertReachable(a, R.id.menuDeleteAccount);
+                });
+                capture("04-my-long-" + suffix);
+            }
+            try (ActivityScenario<BlockedUsersActivity> s = ActivityScenario.launch(BlockedUsersActivity.class)) {
+                rotate(s, orientation);
+                s.onActivity(a -> assertReachable(a, R.id.blockedState));
+                capture("05-blocked-empty-" + suffix);
+            }
+        }
+    }
+
+    // ── 도우미 ────────────────────────────────────────────────
+
+    private static <A extends Activity> void rotate(ActivityScenario<A> s, int orientation) throws Exception {
+        s.onActivity(a -> a.setRequestedOrientation(orientation));
+        Thread.sleep(1200); // 회전·재생성
+        idle();
+    }
+
+    /** 뷰가 보이면서 창 안에 완전히 들어오거나, 스크롤 컨테이너 안에 있어 스크롤로 닿을 수 있어야 한다. */
+    private static void assertReachable(Activity a, int id) {
+        View view = a.findViewById(id);
+        assertTrue("뷰 없음: " + a.getResources().getResourceEntryName(id), view != null && view.isShown());
+        if (insideScroll(view)) return;
+        Rect visible = new Rect();
+        boolean any = view.getGlobalVisibleRect(visible);
+        assertTrue("화면 밖: " + a.getResources().getResourceEntryName(id),
+                any && visible.width() == view.getWidth() && visible.height() == view.getHeight());
+    }
+
+    private static void assertDescribed(Activity a, int id) {
+        CharSequence d = a.findViewById(id).getContentDescription();
+        assertTrue("접근성 설명 없음: " + a.getResources().getResourceEntryName(id), d != null && d.length() > 0);
+    }
+
+    private static boolean insideScroll(View view) {
+        for (ViewParent p = view.getParent(); p instanceof View; p = p.getParent()) {
+            if (p instanceof ScrollView || p instanceof NestedScrollView
+                    || p instanceof androidx.recyclerview.widget.RecyclerView) return true;
+        }
+        return false;
+    }
+
+    private static String suffix(int orientation) {
+        return orientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT ? "portrait" : "landscape";
+    }
+
+    private static void idle() {
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+    }
+
+    private static String repeat(String s, int n) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < n; i++) b.append(s);
+        return b.toString();
+    }
+
+    private void capture(String name) throws Exception {
+        idle();
+        Bitmap image = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
+        File dir = new File(context.getExternalFilesDir(null), "bt055-qa");
+        assertTrue(dir.isDirectory() || dir.mkdirs());
+        try (FileOutputStream out = new FileOutputStream(new File(dir, name + ".png"))) {
+            image.compress(Bitmap.CompressFormat.PNG, 100, out);
+        }
+        image.recycle();
+    }
+}

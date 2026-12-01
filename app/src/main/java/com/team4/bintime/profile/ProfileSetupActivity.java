@@ -157,6 +157,7 @@ public class ProfileSetupActivity extends AppCompatActivity {
         }
         setupTags();
         bindEvents();
+        updateCharCounters(); // 프로필을 불러오기 전에도 "0/10" 을 보인다(BT-055).
         // 회전 전에 시작한 저장이 아직 진행 중이면 버튼을 막아 두고, 끝나면 결과를 받아 이동한다.
         btnSubmit.setEnabled(!saveViewModel.isSaving());
         saveViewModel.getResult().observe(this, this::onSaveResult);
@@ -401,7 +402,7 @@ public class ProfileSetupActivity extends AppCompatActivity {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int count, int after) {
                 int len = s != null ? s.length() : 0;
-                tvNicknameCount.setText(len + "/10");
+                showCount(tvNicknameCount, len, ProfileValidator.NICKNAME_MAX_LENGTH);
                 tvNicknameError.setVisibility(View.GONE);
             }
             @Override public void afterTextChanged(Editable s) {}
@@ -415,7 +416,7 @@ public class ProfileSetupActivity extends AppCompatActivity {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int count, int after) {
                 int len = s != null ? s.length() : 0;
-                tvBioCount.setText(len + "/150");
+                showCount(tvBioCount, len, ProfileValidator.BIO_MAX_LENGTH);
             }
             @Override public void afterTextChanged(Editable s) {}
         });
@@ -436,10 +437,16 @@ public class ProfileSetupActivity extends AppCompatActivity {
 
     private void updateCharCounters() {
         int nickLen = etNickname.getText() != null ? etNickname.getText().length() : 0;
-        tvNicknameCount.setText(nickLen + "/10");
+        showCount(tvNicknameCount, nickLen, ProfileValidator.NICKNAME_MAX_LENGTH);
 
         int bioLen = etBio.getText() != null ? etBio.getText().length() : 0;
-        tvBioCount.setText(bioLen + "/150");
+        showCount(tvBioCount, bioLen, ProfileValidator.BIO_MAX_LENGTH);
+    }
+
+    /** 글자 수 "3/10". 스크린 리더는 "최대 10자 중 3자 입력"으로 읽는다(BT-055). */
+    private void showCount(TextView view, int length, int max) {
+        view.setText(getString(R.string.profile_char_count, length, max));
+        view.setContentDescription(getString(R.string.profile_char_count_description, length, max));
     }
 
     private void saveProfileAndFinish() {

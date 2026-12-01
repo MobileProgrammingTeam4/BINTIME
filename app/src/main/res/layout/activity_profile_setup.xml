@@ -4,6 +4,7 @@
 <androidx.constraintlayout.widget.ConstraintLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/profileSetupRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -27,7 +28,7 @@
             android:layout_width="40dp"
             android:layout_height="40dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="뒤로가기"
+            android:contentDescription="@string/profile_back"
             android:src="@drawable/ic_chevron_left" />
 
         <TextView
@@ -134,7 +135,7 @@
                     android:id="@+id/tvNicknameCount"
                     style="@style/Widget.BinTime.ProfileCaption"
                     android:layout_gravity="end|center_vertical"
-                    android:text="0/10" />
+                    tools:text="0/10" />
             </FrameLayout>
 
             <!-- 학과 -->
@@ -320,7 +321,7 @@
                 android:id="@+id/tvBioCount"
                 style="@style/Widget.BinTime.ProfileCaption"
                 android:layout_marginTop="8dp"
-                android:text="0/150" />
+                tools:text="0/10" />
 
             <!-- AI 추천 자기소개 카드: action/subtle, radius16, p12, sparkles 12 + Caption 12 Medium #E83D3D.
                  'AI로 작성하기'를 누른 뒤에만 표시 -->

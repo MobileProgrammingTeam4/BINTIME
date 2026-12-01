@@ -26,7 +26,12 @@
 
     <!-- 필수 입력값 검증 안내 -->
     <string name="profile_error_nickname_required">닉네임을 입력해 주세요</string>
-    <string name="profile_error_department_required">학과를 입력해 주세요</string>
+    <string name="profile_error_department_required">학과를 선택해 주세요</string>
+    <!-- BT-055 접근성 -->
+    <string name="profile_back">뒤로가기</string>
+    <string name="profile_char_count">%1$d/%2$d</string>
+    <string name="profile_char_count_description">최대 %2$d자 중 %1$d자 입력</string>
+    <string name="my_photo_description">내 프로필 사진</string>
     <string name="profile_error_check_required">필수 정보를 확인해 주세요</string>
     <string name="profile_photo_load_failed">사진을 불러오지 못했어요. 다른 사진을 골라 주세요</string>
     <string name="profile_load_failed">프로필을 불러오지 못했어요</string>

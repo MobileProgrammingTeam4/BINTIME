@@ -12,7 +12,7 @@ public final class ProfileValidator {
     public enum Error {
         NICKNAME_REQUIRED("닉네임을 입력해 주세요"),
         NICKNAME_TOO_LONG("닉네임은 " + NICKNAME_MAX_LENGTH + "자 이하로 입력해 주세요"),
-        DEPARTMENT_REQUIRED("학과를 입력해 주세요"),
+        DEPARTMENT_REQUIRED("학과를 선택해 주세요"),
         BIO_TOO_LONG("자기소개는 " + BIO_MAX_LENGTH + "자 이하로 입력해 주세요");
 
         private final String message;
