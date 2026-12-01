@@ -189,7 +189,8 @@ public class ProfileScreensDeviceTest {
         }
     }
 
-    @Test public void createAndEditCannotSaveWithoutBioAndAtLeastOneTag() {
+    /** 신규 가입은 자기소개·관심 태그 1개 이상이 필수다(#164 SM 결정: 신규 가입만 필수). */
+    @Test public void signupCannotSaveWithoutBioAndAtLeastOneTag() {
         MockAuthRepository auth = MockAuthRepository.shared();
         auth.sendSignInLink(EMAIL, null);
         auth.verifySignInLink(EMAIL, auth.getIssuedLinkForDemo(), null);
@@ -197,7 +198,7 @@ public class ProfileScreensDeviceTest {
         original.setUid(auth.getCurrentUid()); original.setEmail(EMAIL);
         original.setNickname("저장 전 이름");
         MockProfileRepository.shared().saveProfile(original, null);
-        for (int mode : new int[]{ProfileSetupActivity.MODE_CREATE, ProfileSetupActivity.MODE_EDIT}) {
+        for (int mode : new int[]{ProfileSetupActivity.MODE_CREATE}) {
             Intent intent = new Intent(context, ProfileSetupActivity.class).putExtra(ProfileSetupActivity.EXTRA_MODE, mode);
             try (ActivityScenario<ProfileSetupActivity> s = ActivityScenario.launch(intent)) {
                 s.onActivity(a -> {
@@ -236,6 +237,39 @@ public class ProfileScreensDeviceTest {
                     assertFalse(a.isFinishing());
                 });
             }
+        }
+    }
+
+    /** 프로필 수정은 자기소개·태그가 선택이다. 둘 다 빈 기존 계정도 닉네임만 바꿔 저장할 수 있다. */
+    @Test public void editSavesLegacyProfileWithoutBioOrTags() throws Exception {
+        MockAuthRepository auth = MockAuthRepository.shared();
+        auth.sendSignInLink(EMAIL, null);
+        auth.verifySignInLink(EMAIL, auth.getIssuedLinkForDemo(), null);
+        UserProfile legacy = UserProfile.createDefault();
+        legacy.setUid(auth.getCurrentUid()); legacy.setEmail(EMAIL);
+        legacy.setNickname("예전 계정"); legacy.setBio(""); legacy.setInterestTags(java.util.Collections.emptyList());
+        MockProfileRepository.shared().saveProfile(legacy, null);
+        Intent intent = new Intent(context, ProfileSetupActivity.class)
+                .putExtra(ProfileSetupActivity.EXTRA_MODE, ProfileSetupActivity.MODE_EDIT);
+        try (ActivityScenario<ProfileSetupActivity> s = ActivityScenario.launch(intent)) {
+            idle();
+            s.onActivity(a -> {
+                assertEquals("자기소개", ((android.widget.TextView) a.findViewById(R.id.tvBioLabel)).getText().toString());
+                assertEquals("선호하는 활동 태그", ((android.widget.TextView) a.findViewById(R.id.tvTagsTitle)).getText().toString());
+                ((EditText) a.findViewById(R.id.etNickname)).setText("바꾼 이름");
+                a.findViewById(R.id.btnSubmit).performClick();
+                assertEquals(View.GONE, a.findViewById(R.id.tvBioError).getVisibility());
+                assertEquals(View.GONE, a.findViewById(R.id.tvTagsError).getVisibility());
+            });
+            String[] saved = {null};
+            for (int i = 0; i < 50 && !"바꾼 이름".equals(saved[0]); i++) {
+                Thread.sleep(100);
+                MockProfileRepository.shared().getProfile(auth.getCurrentUid(), new ProfileRepository.Callback<UserProfile>() {
+                    @Override public void onSuccess(UserProfile p) { saved[0] = p.getNickname(); }
+                    @Override public void onError(String message) { }
+                });
+            }
+            assertEquals("바꾼 이름", saved[0]);
         }
     }
 

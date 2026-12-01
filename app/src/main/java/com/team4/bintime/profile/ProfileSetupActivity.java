@@ -212,6 +212,10 @@ public class ProfileSetupActivity extends AppCompatActivity {
         btnSubmit = findViewById(R.id.btnSubmit);
 
         if (mode == MODE_EDIT) {
+            // 수정에서는 자기소개·태그가 선택이므로 "(필수)" 표시를 뺀다.
+            ((TextView) findViewById(R.id.tvBioLabel)).setText(R.string.profile_bio_label_optional);
+            ((TextView) findViewById(R.id.tvTagsTitle)).setText(R.string.profile_tags_title_optional);
+            ((TextView) findViewById(R.id.tvTagsSubtitle)).setText(R.string.profile_tags_subtitle_optional);
             tvPhotoLabel.setText(R.string.profile_change_photo);
             btnSubmit.setText(R.string.profile_save_button);
             // 성별은 1회 선택 후 수정 불가 (Figma 102:2684: 회색 칸, 화살표 없음, 라벨·값 연회색)
@@ -465,11 +469,14 @@ public class ProfileSetupActivity extends AppCompatActivity {
         String nickname = etNickname.getText().toString().trim();
         String department = tvDepartment.getText().toString().trim();
 
-        // 신규·수정 모두 닉네임·학과·자기소개·관심 태그를 검증한 뒤에만 저장한다.
+        // 닉네임·학과는 항상 필수. 자기소개·관심 태그는 신규 가입에서만 필수다(#164 SM 결정).
+        // 수정에서는 소개·태그가 빈 기존 계정도 다른 항목만 바꿔 저장할 수 있게 소개 길이만 본다.
+        boolean signup = mode == MODE_CREATE;
         ProfileValidator.Error nicknameError = ProfileValidator.validateNickname(nickname);
         ProfileValidator.Error departmentError = ProfileValidator.validateDepartment(department);
-        ProfileValidator.Error bioError = ProfileValidator.validateRequiredBio(etBio.getText().toString());
-        ProfileValidator.Error tagsError = ProfileValidator.validateRequiredTags(selectedTags);
+        String bio = etBio.getText().toString();
+        ProfileValidator.Error bioError = signup ? ProfileValidator.validateRequiredBio(bio) : ProfileValidator.validateBio(bio);
+        ProfileValidator.Error tagsError = signup ? ProfileValidator.validateRequiredTags(selectedTags) : null;
         showFieldError(tvNicknameError, nicknameError);
         showFieldError(tvDepartmentError, departmentError);
         showFieldError(tvBioError, bioError);

@@ -33,6 +33,10 @@
     <string name="profile_char_count_description">최대 %2$d자 중 %1$d자 입력</string>
     <string name="my_photo_description">내 프로필 사진</string>
     <string name="profile_error_bio_required">자기소개를 입력해 주세요</string>
+    <!-- 프로필 수정: 자기소개·태그는 선택(신규 가입만 필수, #164 SM 결정) -->
+    <string name="profile_bio_label_optional">자기소개</string>
+    <string name="profile_tags_title_optional">선호하는 활동 태그</string>
+    <string name="profile_tags_subtitle_optional">관심 있는 활동을 모두 선택하세요</string>
     <string name="profile_error_tags_required">관심 태그를 1개 이상 선택해 주세요</string>
     <string name="profile_error_check_required">필수 정보를 확인해 주세요</string>
     <string name="profile_photo_load_failed">사진을 불러오지 못했어요. 다른 사진을 골라 주세요</string>
