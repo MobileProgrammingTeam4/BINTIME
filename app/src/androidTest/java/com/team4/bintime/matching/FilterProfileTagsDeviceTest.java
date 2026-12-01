@@ -145,6 +145,25 @@ public class FilterProfileTagsDeviceTest {
         }
     }
 
+    /** #169: 프로필 관심 태그와 같은 상한(20개). 넘게 고르면 선택하지 않고 안내한다. */
+    @Test public void cannotSelectMoreThanTwentyTags() {
+        List<String> twenty = new java.util.ArrayList<>(Collections.singletonList("스터디"));
+        for (int i = 1; i < 20; i++) twenty.add("저장태그" + i);
+        MockProfileRepository.shared().updateInterestTags(uid, twenty, null);
+        try (ActivityScenario<FilterActivity> s = launch()) {
+            s.onActivity(a -> {
+                assertTrue(chip(a, "#저장태그19").isSelected());
+                chip(a, "#카페").performClick();
+                assertFalse(chip(a, "#카페").isSelected());
+                assertEquals(View.VISIBLE, a.findViewById(R.id.filterTagState).getVisibility());
+                assertEquals("관심 태그는 20개까지 선택할 수 있어요", ((TextView) a.findViewById(R.id.filterTagState)).getText().toString());
+                // 하나를 빼면 다른 태그를 고를 수 있다.
+                chip(a, "#저장태그19").performClick(); chip(a, "#카페").performClick();
+                assertTrue(chip(a, "#카페").isSelected());
+            });
+        }
+    }
+
     private void capture() throws Exception {
         InstrumentationRegistry.getInstrumentation().waitForIdleSync(); Thread.sleep(150);
         android.graphics.Bitmap image = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();

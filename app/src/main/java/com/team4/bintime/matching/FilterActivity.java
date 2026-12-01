@@ -117,6 +117,8 @@ public class FilterActivity extends AppCompatActivity {
     private void apply() {
         if (!loaded || save.isSaving()) return;
         if (owner == null || !owner.equals(AuthRepositories.get(this).getCurrentUid())) { showState(getString(R.string.filter_tags_session_changed)); return; }
+        com.team4.bintime.profile.ProfileValidator.Error tooMany = com.team4.bintime.profile.ProfileValidator.validateTagCount(filter.tags);
+        if (tooMany != null) { showState(tooMany.getMessage()); return; } // 예전에 20개 넘게 저장된 프로필도 줄여야 적용
         // #164 팀 합의: 선호 태그는 검색을 거르지 않고 같은 태그를 강조만 한다. 0개도 적용할 수 있고(강조 없음),
         // 태그가 그대로면 프로필을 다시 쓰지 않는다(겹침 시간·목적만 바꿀 때 오프라인에서도 적용, 불필요한 쓰기 없음).
         if (InterestTags.plain(filter.tags).equals(InterestTags.plain(savedTags))) {
@@ -155,7 +157,13 @@ public class FilterActivity extends AppCompatActivity {
             TextView chip = ChipViews.interest(this, tag, filter.tags.contains(tag));
             chip.setEnabled(loaded && !save.isSaving());
             chip.setOnClickListener(v -> {
-                if (!filter.tags.remove(tag)) filter.tags.add(tag);
+                if (!filter.tags.remove(tag)) {
+                    // 프로필 관심 태그와 같은 상한(20개). 넘게 고르지 않고 안내한다(#169).
+                    if (InterestTags.plain(filter.tags).size() >= com.team4.bintime.profile.ProfileValidator.MAX_INTEREST_TAGS) {
+                        showState(com.team4.bintime.profile.ProfileValidator.Error.TAGS_TOO_MANY.getMessage()); return;
+                    }
+                    filter.tags.add(tag);
+                }
                 v.setSelected(filter.tags.contains(tag));
                 if (!filter.tags.isEmpty()) tagState.setVisibility(View.GONE);
             }); group.addView(chip);

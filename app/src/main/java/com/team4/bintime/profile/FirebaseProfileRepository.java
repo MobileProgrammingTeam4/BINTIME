@@ -182,6 +182,8 @@ public final class FirebaseProfileRepository implements ProfileRepository {
         }
         // #164 팀 합의: 필터의 선호 태그는 선택 사항이라 0개(강조 없음)도 저장한다.
         java.util.List<String> normalized = InterestTags.plain(tags);
+        ProfileValidator.Error tooMany = ProfileValidator.validateTagCount(normalized);
+        if (tooMany != null) { fail(callback, tooMany.getMessage()); return; }
         Map<String, Object> update = ProfileDocuments.interestTagUpdate(normalized);
         update.put(ProfileDocuments.F_UPDATED_AT, FieldValue.serverTimestamp());
         WriteBatch batch = db.batch();

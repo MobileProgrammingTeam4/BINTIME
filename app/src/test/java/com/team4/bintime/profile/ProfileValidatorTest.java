@@ -66,6 +66,27 @@ public class ProfileValidatorTest {
         assertNull(ProfileValidator.validateRequiredTags(java.util.Arrays.asList("스터디", "카페")));
     }
 
+    /** #169: 관심 태그는 20개까지(Rules validTags 와 같음). 넘으면 자르지 않고 오류. */
+    @Test public void interestTagsAreLimitedToTwenty() {
+        java.util.List<String> twenty = tags(20), twentyOne = tags(21);
+        assertNull(ProfileValidator.validateTagCount(twenty));
+        assertNull(ProfileValidator.validateTagCount(java.util.Collections.emptyList()));
+        assertEquals(ProfileValidator.Error.TAGS_TOO_MANY, ProfileValidator.validateTagCount(twentyOne));
+        assertNull(ProfileValidator.validateRequiredTags(twenty));
+        assertEquals(ProfileValidator.Error.TAGS_TOO_MANY, ProfileValidator.validateRequiredTags(twentyOne));
+        // 같은 태그(# 유무·공백)는 하나로 센다.
+        java.util.List<String> duplicated = new java.util.ArrayList<>(twenty); duplicated.add("#" + twenty.get(0));
+        assertNull(ProfileValidator.validateTagCount(duplicated));
+        UserProfile profile = UserProfile.createDefault(); profile.setNickname("태그"); profile.setInterestTags(twentyOne);
+        assertEquals(ProfileValidator.Error.TAGS_TOO_MANY, ProfileValidator.validate(profile));
+    }
+
+    private static java.util.List<String> tags(int count) {
+        java.util.List<String> result = new java.util.ArrayList<>();
+        for (int i = 0; i < count; i++) result.add("태그" + i);
+        return result;
+    }
+
     private static String repeat(int count) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < count; i++) sb.append('가');

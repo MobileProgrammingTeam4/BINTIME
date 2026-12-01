@@ -40,6 +40,11 @@ public class InterestTagsTest {
         };
         repository.updateInterestTags("other", Collections.singletonList("밥"), rejected);
         assertEquals(1, failures[0]);
+        // #169: 21개는 저장하지 않는다(Rules 도 거부).
+        java.util.List<String> twentyOne = new java.util.ArrayList<>();
+        for (int i = 0; i < 21; i++) twentyOne.add("태그" + i);
+        repository.updateInterestTags("owner", twentyOne, rejected);
+        assertEquals(2, failures[0]);
         // #164 팀 합의: 선호 태그는 강조용이라 0개도 저장한다. 다른 필드는 그대로다.
         repository.updateInterestTags("owner", Collections.emptyList(), success());
         repository.getProfile("owner", new ProfileRepository.Callback<UserProfile>() {

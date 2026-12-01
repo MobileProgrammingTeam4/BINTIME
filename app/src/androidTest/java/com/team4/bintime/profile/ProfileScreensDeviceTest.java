@@ -273,6 +273,47 @@ public class ProfileScreensDeviceTest {
         }
     }
 
+    /** #169: 관심 태그는 20개까지. 넘게 고르지 못하고, 예전에 21개가 저장된 계정은 저장할 때 안내한다. */
+    @Test public void interestTagsStopAtTwenty() throws Exception {
+        MockAuthRepository auth = MockAuthRepository.shared();
+        auth.sendSignInLink(EMAIL, null);
+        auth.verifySignInLink(EMAIL, auth.getIssuedLinkForDemo(), null);
+        for (int count : new int[]{20, 21}) {
+            UserProfile saved = UserProfile.createDefault();
+            saved.setUid(auth.getCurrentUid()); saved.setEmail(EMAIL); saved.setNickname("태그상한");
+            java.util.List<String> tags = new java.util.ArrayList<>();
+            for (int i = 0; i < count; i++) tags.add("저장태그" + i);
+            saved.setInterestTags(tags);
+            if (count <= 20) MockProfileRepository.shared().saveProfile(saved, null);
+            else { // 상한이 생기기 전에 저장된 예전 문서: 저장소 검사를 거치지 않고 넣는다(테스트 전용)
+                java.lang.reflect.Field field = MockProfileRepository.class.getDeclaredField("currentProfile");
+                field.setAccessible(true); field.set(MockProfileRepository.shared(), saved);
+            }
+            Intent intent = new Intent(context, ProfileSetupActivity.class)
+                    .putExtra(ProfileSetupActivity.EXTRA_MODE, ProfileSetupActivity.MODE_EDIT);
+            try (ActivityScenario<ProfileSetupActivity> s = ActivityScenario.launch(intent)) {
+                idle();
+                s.onActivity(a -> {
+                    android.widget.TextView error = a.findViewById(R.id.tvTagsError);
+                    if (count == 20) {
+                        android.view.ViewGroup defaults = a.findViewById(R.id.chipGroupDefaultTags);
+                        View unselected = null;
+                        for (int i = 0; i < defaults.getChildCount(); i++)
+                            if (!defaults.getChildAt(i).isSelected()) { unselected = defaults.getChildAt(i); break; }
+                        org.junit.Assert.assertNotNull(unselected);
+                        unselected.performClick();
+                        assertFalse(unselected.isSelected());
+                    } else {
+                        a.findViewById(R.id.btnSubmit).performClick();
+                        assertFalse(a.isFinishing());
+                    }
+                    assertEquals(View.VISIBLE, error.getVisibility());
+                    assertEquals("관심 태그는 20개까지 선택할 수 있어요", error.getText().toString());
+                });
+            }
+        }
+    }
+
     // ── 도우미 ────────────────────────────────────────────────
 
     private static <A extends Activity> void rotate(ActivityScenario<A> s, int orientation) throws Exception {

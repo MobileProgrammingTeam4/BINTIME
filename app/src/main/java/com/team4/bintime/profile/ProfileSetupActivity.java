@@ -398,9 +398,18 @@ public class ProfileSetupActivity extends AppCompatActivity {
     private TextView createTagChip(String tag) {
         TextView chip = ChipViews.interest(this, "#" + tag, selectedTags.contains(tag));
         chip.setOnClickListener(v -> {
-            if (!selectedTags.remove(tag)) selectedTags.add(tag);
+            if (!selectedTags.remove(tag)) {
+                // 상한(20개)에 닿으면 더 고르지 않고 안내한다(Rules 도 21개부터 거부, #169).
+                if (InterestTags.plain(selectedTags).size() >= ProfileValidator.MAX_INTEREST_TAGS) {
+                    showFieldError(tvTagsError, ProfileValidator.Error.TAGS_TOO_MANY);
+                    return;
+                }
+                selectedTags.add(tag);
+            }
             v.setSelected(selectedTags.contains(tag));
-            if (ProfileValidator.validateRequiredTags(selectedTags) == null) tvTagsError.setVisibility(View.GONE);
+            ProfileValidator.Error countError = ProfileValidator.validateTagCount(selectedTags);
+            if (countError != null) showFieldError(tvTagsError, countError);
+            else if (ProfileValidator.validateRequiredTags(selectedTags) == null || mode == MODE_EDIT) tvTagsError.setVisibility(View.GONE);
         });
         return chip;
     }
@@ -476,7 +485,8 @@ public class ProfileSetupActivity extends AppCompatActivity {
         ProfileValidator.Error departmentError = ProfileValidator.validateDepartment(department);
         String bio = etBio.getText().toString();
         ProfileValidator.Error bioError = signup ? ProfileValidator.validateRequiredBio(bio) : ProfileValidator.validateBio(bio);
-        ProfileValidator.Error tagsError = signup ? ProfileValidator.validateRequiredTags(selectedTags) : null;
+        ProfileValidator.Error tagsError = signup ? ProfileValidator.validateRequiredTags(selectedTags)
+                : ProfileValidator.validateTagCount(selectedTags);
         showFieldError(tvNicknameError, nicknameError);
         showFieldError(tvDepartmentError, departmentError);
         showFieldError(tvBioError, bioError);
