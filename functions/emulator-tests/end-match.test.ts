@@ -101,6 +101,22 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_DA
     expect(await service().runBatch()).toMatchObject({ ended: 2, failed: 0 });
     expect((await db.doc(`matches/${"c".repeat(64)}`).get()).get("status")).toBe("ACTIVE");
   });
+  it("BT-058 automatic/manual ending at the exact deadline commits one decision and repairs both lists", async () => {
+    await new ChatLinkService(db, rtdb, now).link(id);
+    clock = Date.parse("2026-11-24T11:00:00+09:00");
+    await Promise.all([service().runBatch(), service().end(id, "a"), service().end(id, "b")]);
+    const match = (await db.doc(`matches/${id}`).get()).data();
+    expect(match).toMatchObject({ status: "ENDED", endReason: "AUTO", endedBy: null,
+      reviewEligible: true, meetingDate: "2026-11-24", startMinute: 600, endMinute: 660 });
+    expect(match!.endedAt.toMillis()).toBe(clock);
+    await rooms().retryBatch();
+    for (const uid of ["a", "b"]) expect((await rtdb.ref(`userChatRooms/${uid}/${id}/status`).get()).val()).toBe("ENDED");
+    expect((await rtdb.ref(`chatRooms/${id}/control/writable`).get()).val()).toBe(true);
+    const revision = (await db.collection("chatPairs").get()).docs[0].get("stateRevision");
+    await service().runBatch(); await service().end(id, "a");
+    expect((await db.doc(`matches/${id}`).get()).data()).toEqual(match);
+    expect((await db.collection("chatPairs").get()).docs[0].get("stateRevision")).toBe(revision);
+  });
   it("Callable refuses unauthenticated users and client supplied ownership fields", async () => {
     const fn = createEndMatchCallable(service);
     await expect(fn.run({ data: { matchId: id } } as never)).rejects.toMatchObject({ code: "unauthenticated" });
