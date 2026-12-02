@@ -109,6 +109,7 @@ export async function runAiTask<I, O>(
       mediaResolution: stats.mediaResolution,
       parallelCalls: stats.parallelCalls,
       parallelFailed: stats.parallelFailed,
+      modelFormat: stats.modelFormat,
     });
   }
 }
@@ -185,6 +186,8 @@ interface CallStats extends AttemptStats {
   parallelCalls?: number;
   /** 나눠 보낸 요청 중 끝내 실패한 수 */
   parallelFailed?: number;
+  /** 출력 압축(modelOutput)을 썼으면 "modelOutput" */
+  modelFormat?: "modelOutput";
 }
 
 /** contents 안 inlineData(base64) 의 원본 바이트 합. 이미지가 없으면 undefined. 내용은 보지 않고 길이만 쓴다. */
@@ -221,17 +224,31 @@ async function callModel<I, O>(task: AiTask<I, O>, input: I, ctx: AiContext, dep
   const split = task.parallel ? await task.parallel.requests(input, ctx, deps) : null;
   const request = split && split.length >= 2 ? undefined : await task.buildRequest(input, ctx, deps);
   const client = deps.modelClient();
-  const jsonSchema = toGeminiSchema(task.output, task.geminiSchema);
+  // 출력 압축(modelOutput): 모델에는 압축 스키마를 보이고 응답을 fromModel 로 원래 output 형태로 바꾼다.
+  const compact = usesModelOutput(task, deps);
+  stats.modelFormat = compact ? "modelOutput" : undefined;
+  const jsonSchema = toGeminiSchema(compact ? task.modelOutput! : task.output, task.geminiSchema);
+  const fromModel = (json: unknown) => (compact ? task.fromModel!(json, input) : json);
   const options = { model, mediaResolution, thinkingLevel, jsonSchema };
 
   // task.timeoutMs 는 재시도까지 포함한 전체 시간이다(#48). 두 번째 시도는 남은 시간만 쓴다.
   const clock = deps.clockMs ?? Date.now;
   const deadline = clock() + task.timeoutMs;
-  if (!request) return callParallel(task, input, deps, client, split!.map((r) => ({ ...r, ...options })), deadline, stats);
+  if (!request) {
+    return callParallel(task, input, deps, client, split!.map((r) => ({ ...r, ...options })), deadline, stats, fromModel);
+  }
 
   stats.imageBytes = inlineImageBytes(request.contents);
-  return callWithRetry(task, deps, client, { ...request, ...options }, deadline, task.timeoutMs, stats, (json) =>
-    checkOutput(task, task.normalizeOutput ? task.normalizeOutput(json, input) : json, input, deps));
+  return callWithRetry(task, deps, client, { ...request, ...options }, deadline, task.timeoutMs, stats, (json) => {
+    const converted = fromModel(json);
+    return checkOutput(task, task.normalizeOutput ? task.normalizeOutput(converted, input) : converted, input, deps);
+  });
+}
+
+/** 이번 호출에 출력 압축(modelOutput·fromModel)을 쓰는지. */
+export function usesModelOutput<I, O>(task: AiTask<I, O>, deps: AiDeps): boolean {
+  if (!task.modelOutput || !task.fromModel) return false;
+  return task.useModelOutput ? task.useModelOutput(deps) : true;
 }
 
 /**
@@ -247,6 +264,7 @@ async function callParallel<I, O>(
   calls: BaseCall[],
   deadline: number,
   stats: CallStats,
+  fromModel: (json: unknown) => unknown,
 ): Promise<O> {
   const parallel = task.parallel!;
   const clock = deps.clockMs ?? Date.now;
@@ -256,7 +274,7 @@ async function callParallel<I, O>(
   const settled = await Promise.allSettled(
     calls.map((call, i) =>
       callWithRetry(task, deps, client, call, deadline, Math.max(1, deadline - clock()), perCall[i], (json) =>
-        parallel.part(json, i, input))),
+        parallel.part(fromModel(json), i, input))),
   );
   summarize(perCall, stats);
   stats.parallelCalls = calls.length;

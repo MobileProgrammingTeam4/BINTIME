@@ -119,12 +119,108 @@ export const PROMPT = [
   "학생 이름·학번 등 개인정보는 어디에도 쓰지 않는다. courses 는 최대 60개.",
 ].join("\n");
 
+/** 출력 형식 선택(작업 7). compact 면 수업을 한 줄 문자열로 받아 출력 토큰을 줄인다. 기본 full 은 지금과 같다. */
+export const FORMAT_ENV = "ANALYZE_TIMETABLE_FORMAT";
+
+function compactEnabled(deps: AiDeps): boolean {
+  return taskEnv(deps, FORMAT_ENV)?.toLowerCase() === "compact";
+}
+
+/** compact 응답 스키마: 수업 한 줄 = "이름|요일|시작 HH:MM|종료 HH:MM|건물|강의실|신뢰도|이미지번호" */
+const compactOutput = z
+  .object({
+    lines: z.array(z.string()),
+    warnings: z.array(z.string()),
+  })
+  .strict();
+
+/** PROMPT 의 한 줄을 바꾼다. 줄이 없으면(PROMPT 가 바뀌어 맞지 않으면) 모듈을 읽을 때 바로 실패한다. */
+function replaceLine(lines: string[], prefix: string, next: string | string[]): void {
+  const at = lines.findIndex((line) => line.startsWith(prefix));
+  if (at < 0) throw new Error(`analyzeTimetable prompt has no line: ${prefix}`);
+  lines.splice(at, 1, ...(Array.isArray(next) ? next : [next]));
+}
+
+/**
+ * compact 형식 지시. 기존 PROMPT 를 복사해 분 단위 시각 지시를 HH:MM 지시로 바꾸고 줄 형식 설명을 붙인다.
+ * 눈금 읽기·신뢰도 지침은 그대로다. 기존 PROMPT 는 바꾸지 않는다.
+ */
+export const COMPACT_PROMPT = compactPrompt(PROMPT);
+
+function compactPrompt(prompt: string): string {
+  const lines = prompt.split("\n");
+  replaceLine(lines, "각 수업 블록(courses 의 한 항목):", "각 수업 블록(lines 의 한 줄)의 값:");
+  replaceLine(lines, "- startMinute, endMinute:",
+    "- 시작·종료 시각: 24시간제 HH:MM(예: 09:00, 10:15, 13:30). 종료 시각은 끝나는 시각이며 그 시각은 포함하지 않는다. 자정에 끝나면 24:00.");
+  replaceLine(lines, "- 위 8개 필드만 쓴다.", "- 한 줄에 아래 8칸만 쓴다. 줄 안에 warnings 같은 다른 내용을 넣지 않는다.");
+  replaceLine(lines, "warnings: 최상위에만", "warnings: 최상위에만 두는 짧은 일반 안내 문장(최대 20개). 시간표가 아니거나 수업이 없으면 lines 는 빈 배열, warnings 에 \"시간표를 찾을 수 없습니다.\"를 넣는다.");
+  replaceLine(lines, "학생 이름·학번 등 개인정보는", [
+    "학생 이름·학번 등 개인정보는 어디에도 쓰지 않는다. lines 는 최대 60줄.",
+    "",
+    "출력 형식: {\"lines\": string[], \"warnings\": string[]}. lines 의 한 줄이 수업 블록 하나이며 다음 8칸을 | 로 잇는다.",
+    "이름|요일(1~7)|시작 HH:MM|종료 HH:MM|건물|강의실|신뢰도(0~1, 소수 첫째 자리)|이미지번호",
+    "예: 과목명|3|13:00|14:15||E302|0.9|0",
+    "건물이나 강의실이 없으면 그 칸을 비운다(빈 칸). 이름에 | 가 있으면 공백으로 바꾼다. 칸 앞뒤에 공백을 넣지 않는다.",
+  ]);
+  return lines.join("\n");
+}
+
+const HH_MM = /^(\d{1,2}):(\d{2})$/;
+
+/** "HH:MM" → 자정부터의 분. 형식이 틀리면 undefined. 24:00 은 1440(그 밖의 범위는 output 스키마가 거부한다). */
+export function toMinute(value: string): number | undefined {
+  const match = HH_MM.exec(value.trim());
+  if (!match) return undefined;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (minute > 59) return undefined;
+  return hour * 60 + minute;
+}
+
+const INTEGER = /^\d+$/;
+const DECIMAL = /^\d+(\.\d+)?$/;
+
+/** compact 한 줄 → 수업 객체. 형식이 틀리면 null(수업별 검사가 그 수업만 버린다). */
+export function fromCompactLine(line: unknown): Record<string, unknown> | null {
+  if (typeof line !== "string") return null;
+  const cells = line.split("|").map((cell) => cell.trim());
+  if (cells.length !== 8) return null;
+  const [name, day, start, end, building, room, confidence, image] = cells;
+  const startMinute = toMinute(start);
+  const endMinute = toMinute(end);
+  if (!INTEGER.test(day) || !INTEGER.test(image) || !DECIMAL.test(confidence)) return null;
+  if (startMinute === undefined || endMinute === undefined) return null;
+  return {
+    name,
+    dayOfWeek: Number(day),
+    startMinute,
+    endMinute,
+    building: building || null,
+    room: room || null,
+    confidence: Number(confidence),
+    sourceImageIndex: Number(image),
+  };
+}
+
+/**
+ * compact 응답 → 기존 output 형태({courses, warnings}). 줄마다 수업으로 바꾸고, 틀린 줄은 null 로 남겨 수업별 검사(작업 5)가
+ * 그 수업만 버리게 한다. lines 가 배열이 아니면 courses 없이 돌려줘 output 스키마가 거부하게 한다. 다른 최상위 키도 그대로 넘긴다.
+ */
+export function fromCompact(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const { lines, ...rest } = raw as Record<string, unknown>;
+  // lines 가 없거나 배열이 아니면 courses 를 비워(undefined) full 형태 응답이 섞여 들어와도 거부되게 한다.
+  return { ...rest, courses: Array.isArray(lines) ? lines.map(fromCompactLine) : undefined };
+}
+
 /** 기존 PROMPT 에서 여러 이미지를 가정한 줄(sourceImageIndex 지침). 한 장 호출에서는 {@link SINGLE_IMAGE_SOURCE_LINE} 으로 바꾼다. */
 const MULTI_IMAGE_SOURCE_LINE_PREFIX = "- sourceImageIndex:";
 const SINGLE_IMAGE_SOURCE_LINE = "- sourceImageIndex: 이미지가 1장이므로 항상 0.";
 
 /** 이미지 1장만 보내는 장별 호출의 지시. 기존 PROMPT 와 같고 이미지 번호·여러 이미지 지침만 "이미지 1장"으로 바꾼다. */
 export const SINGLE_IMAGE_PROMPT = singleImagePrompt(PROMPT);
+/** compact 형식의 한 장 지시 */
+export const COMPACT_SINGLE_IMAGE_PROMPT = singleImagePrompt(COMPACT_PROMPT);
 
 function singleImagePrompt(prompt: string): string {
   const lines = prompt.split("\n");
@@ -179,9 +275,9 @@ export function mergeImageParts(parts: Array<AnalyzeTimetableOutput | undefined>
 }
 
 /** 장별 호출 요청 하나(이미지 1장). */
-function imageRequest(bytes: Buffer): ModelRequest {
+function imageRequest(bytes: Buffer, compact: boolean): ModelRequest {
   return {
-    systemInstruction: SINGLE_IMAGE_PROMPT,
+    systemInstruction: compact ? COMPACT_SINGLE_IMAGE_PROMPT : SINGLE_IMAGE_PROMPT,
     contents: [{ role: "user", parts: [{ text: "시간표 이미지 1장." }, { inlineData: { mimeType: JPEG_CONTENT_TYPE, data: bytes.toString("base64") } }] }],
     temperature: 0,
     maxOutputTokens: MAX_OUTPUT_TOKENS,
@@ -309,11 +405,16 @@ export const analyzeTimetableTask: AiTask<AnalyzeTimetableInput, AnalyzeTimetabl
       warnings: last > 0 ? ["여러 이미지에서 같은 수업이 발견되었습니다."] : [],
     };
   },
+  // ANALYZE_TIMETABLE_FORMAT=compact 면 수업을 한 줄 문자열로 받는다(출력 토큰 절약). 기본 full 은 지금과 같다.
+  modelOutput: compactOutput,
+  fromModel: (raw) => fromCompact(raw),
+  useModelOutput: compactEnabled,
   // 이미지 2장 이상이면 한 장씩 따로 동시에 부른다(가장 느린 한 장의 시간). 1장이거나 ANALYZE_TIMETABLE_PARALLEL=off 면 한 번 호출.
   parallel: {
     requests: async ({ imagePaths }, ctx, deps) => {
       if (imagePaths.length < 2 || !parallelEnabled(deps)) return null;
-      return (await takeImages(imagePaths, ctx, deps)).map(imageRequest);
+      const compact = compactEnabled(deps);
+      return (await takeImages(imagePaths, ctx, deps)).map((bytes) => imageRequest(bytes, compact));
     },
     part: (raw, index) => parseImagePart(raw, index),
     merge: (parts) => mergeImageParts(parts),
@@ -328,7 +429,7 @@ export const analyzeTimetableTask: AiTask<AnalyzeTimetableInput, AnalyzeTimetabl
       parts.push({ inlineData: { mimeType: JPEG_CONTENT_TYPE, data: bytes.toString("base64") } });
     });
     return {
-      systemInstruction: PROMPT,
+      systemInstruction: compactEnabled(deps) ? COMPACT_PROMPT : PROMPT,
       contents: [{ role: "user", parts }],
       temperature: 0,
       maxOutputTokens: MAX_OUTPUT_TOKENS,

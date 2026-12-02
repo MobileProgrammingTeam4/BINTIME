@@ -101,6 +101,16 @@ export interface AiTask<I, O> {
    */
   fromCache?: (input: I, ctx: AiContext, deps: AiDeps) => Promise<O | null>;
   /**
+   * 모델에 보여줄 응답 스키마(작업 7 출력 압축). fromModel 과 함께 있고 useModelOutput 이 true(없으면 true)일 때만 쓴다:
+   * Gemini 에 이 스키마를 보내고, 응답 JSON 을 fromModel 로 output 형태로 바꾼 뒤 normalizeOutput·output·verify 로 검사한다.
+   * 나눠 보내는 호출(parallel)에서는 장별 응답마다 fromModel 을 먼저 적용한다.
+   */
+  modelOutput?: z.ZodType;
+  /** 모델 응답(modelOutput 형태) → output 형태. 틀린 항목은 버리지 말고 틀린 채로 넘겨 수업별 검사가 처리하게 한다. */
+  fromModel?: (raw: unknown, input: I) => unknown;
+  /** modelOutput 을 이번 호출에 쓸지(환경 변수 등). 없으면 modelOutput 이 있을 때 항상 쓴다. */
+  useModelOutput?: (deps: AiDeps) => boolean;
+  /**
    * 요청을 여러 개로 나눠 동시에 보낸다(analyzeTimetable 은 이미지 한 장당 요청 하나). requests 가 2개 이상을 돌려줄 때만
    * 나누고, null 이나 1개 이하면 buildRequest 로 지금처럼 한 번 호출한다. 하루 호출량은 나눠도 1회만 차감한다.
    */
