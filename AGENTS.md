@@ -153,6 +153,7 @@ aiUsage/{uid}_{YYYY-MM-DD}
 matchScores/{searcherUid}_{candidateUid}
 placeRecommendations/{matchId}   # BT-042 서버 전용(규칙 없음 = 앱 접근 거부), docs/BT-042.md
 chatLeaveJobs/{chatRoomId}_{uid}   # BT-043 서버 전용(Rules 읽기·쓰기 거부), 나가기 복구 작업, docs/BT-043.md
+chatPurgeState/cursor   # #175 서버 전용(Rules 읽기·쓰기 거부), 둘 다 나간 방 정리 진행 위치, docs/BT-043.md 6장
 
 Realtime Database
 chatRooms/{chatRoomId}/members/{uid}
