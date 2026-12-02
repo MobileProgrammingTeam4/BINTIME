@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { checkSchoolEmail, isAllowedSchoolEmail, parseAllowedEmailSuffixes } from "../src/ai/emailPolicy";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  ALLOWED_TEST_EMAILS_ENV, checkSchoolEmail, isAllowedSchoolEmail, isAllowedTestEmail, parseAllowedEmailSuffixes, parseAllowedTestEmails,
+} from "../src/ai/emailPolicy";
 
 const SUFFIXES = parseAllowedEmailSuffixes(".ac.kr,.edu");
 /** 운영 값(국민대 한정, 2026-12-02 SM 결정): 정확히 같은 도메인만. */
@@ -115,5 +117,68 @@ describe("국민대 한정(ALLOWED_EMAIL_SUFFIXES=kookmin.ac.kr)", () => {
   it("다른 학교의 인증된 이메일은 EMAIL_DOMAIN_NOT_ALLOWED", () => {
     expect(checkSchoolEmail({ email: "s@kookmin.ac.kr", email_verified: true }, KOOKMIN)).toBeNull();
     expect(checkSchoolEmail({ email: "s@snu.ac.kr", email_verified: true }, KOOKMIN)).toBe("EMAIL_DOMAIN_NOT_ALLOWED");
+  });
+});
+
+describe("#185 심사용 예외 주소(ALLOWED_TEST_EMAILS)", () => {
+  const REVIEWER = "reviewer.test@example.com"; // 테스트용 가짜 주소(실제 심사 주소 아님)
+  const TEST = parseAllowedTestEmails(` ${REVIEWER.toUpperCase()} `);
+  const verified = (email: string) => ({ email, email_verified: true });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it("정확한 주소만 소문자로 남기고, 도메인·와일드카드·형식 오류는 버린다", () => {
+    expect(TEST).toEqual([REVIEWER]);
+    expect(parseAllowedTestEmails(`${REVIEWER}, ${REVIEWER} ,b@x.org`)).toEqual([REVIEWER, "b@x.org"]);
+    expect(parseAllowedTestEmails("example.com,.example.com,@example.com,*@example.com,a@b@c.com,a@.com,a@example.,a b@c.com"))
+      .toEqual([]);
+    expect(parseAllowedTestEmails(undefined)).toEqual([]);
+    expect(parseAllowedTestEmails("")).toEqual([]);
+    expect(parseAllowedTestEmails(" , ")).toEqual([]);
+  });
+
+  it("목록의 주소와 정확히 같을 때만 통과(대소문자·앞뒤 공백 무시)", () => {
+    expect(isAllowedTestEmail(REVIEWER, TEST)).toBe(true);
+    expect(isAllowedTestEmail(" Reviewer.Test@Example.COM ", TEST)).toBe(true);
+  });
+
+  it.each([
+    "reviewer.test+1@example.com", // 별칭
+    "reviewertest@example.com", // 점 다름
+    "other@example.com", // 같은 도메인의 다른 주소
+    "reviewer.test@sub.example.com",
+    "reviewer.test@example.com.evil.com",
+    "reviewer.test@example.co",
+    "x" + REVIEWER,
+    "",
+  ])("거부: %s", (email) => {
+    expect(isAllowedTestEmail(email, TEST)).toBe(false);
+    expect(checkSchoolEmail(verified(email), KOOKMIN, TEST)).not.toBeNull();
+  });
+
+  it("인증된 예외 주소는 통과, 미인증이면 그대로 EMAIL_NOT_VERIFIED", () => {
+    expect(checkSchoolEmail(verified(REVIEWER), KOOKMIN, TEST)).toBeNull();
+    expect(checkSchoolEmail({ email: REVIEWER }, KOOKMIN, TEST)).toBe("EMAIL_NOT_VERIFIED");
+    expect(checkSchoolEmail({ email: REVIEWER, email_verified: false }, KOOKMIN, TEST)).toBe("EMAIL_NOT_VERIFIED");
+    expect(checkSchoolEmail({ email: REVIEWER, email_verified: "true" }, KOOKMIN, TEST)).toBe("EMAIL_NOT_VERIFIED");
+  });
+
+  it("예외 목록이 비면 지금과 같다(국민대만 통과)", () => {
+    expect(checkSchoolEmail(verified(REVIEWER), KOOKMIN, [])).toBe("EMAIL_DOMAIN_NOT_ALLOWED");
+    expect(checkSchoolEmail(verified("s@kookmin.ac.kr"), KOOKMIN, [])).toBeNull();
+    expect(checkSchoolEmail(verified("s@kookmin.ac.kr"), KOOKMIN, TEST)).toBeNull();
+  });
+
+  it("허용 도메인 설정이 비면 예외 주소가 있어도 NO_ALLOWED_SUFFIXES(설정 오류에서 열리지 않음)", () => {
+    expect(checkSchoolEmail(verified(REVIEWER), [], TEST)).toBe("NO_ALLOWED_SUFFIXES");
+  });
+
+  it("세 번째 인자를 안 주면 환경 변수를 읽는다(호출하는 Callable 수정 없이 켜고 끔)", () => {
+    vi.stubEnv(ALLOWED_TEST_EMAILS_ENV, "");
+    expect(checkSchoolEmail(verified(REVIEWER), KOOKMIN)).toBe("EMAIL_DOMAIN_NOT_ALLOWED");
+    vi.stubEnv(ALLOWED_TEST_EMAILS_ENV, REVIEWER);
+    expect(checkSchoolEmail(verified(REVIEWER), KOOKMIN)).toBeNull();
+    expect(checkSchoolEmail(verified("other@example.com"), KOOKMIN)).toBe("EMAIL_DOMAIN_NOT_ALLOWED");
+    vi.stubEnv(ALLOWED_TEST_EMAILS_ENV, "");
+    expect(checkSchoolEmail(verified(REVIEWER), KOOKMIN)).toBe("EMAIL_DOMAIN_NOT_ALLOWED");
   });
 });
