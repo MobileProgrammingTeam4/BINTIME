@@ -25,7 +25,7 @@ export interface AiDeps {
   mode: AiMode;
   /** live 모드에서 쓸 기본 모델 ID(GEMINI_MODEL). 작업이 geminiOptions.modelEnv 를 두지 않았거나 그 값이 비어 있으면 이 값. 비어 있으면 AI_UNAVAILABLE */
   model: string;
-  /** 작업별 모델 환경 변수(geminiOptions.modelEnv) 읽기. 기본은 process.env. */
+  /** 작업별 환경 변수(geminiOptions.modelEnv 와 작업 실험 설정 등) 읽기. 기본은 process.env. */
   taskModel?: (envName: string) => string | undefined;
   /** live 모드에서만 호출한다. 키가 없으면 AI_UNAVAILABLE 을 던진다. */
   modelClient: () => ModelClient;
@@ -110,6 +110,10 @@ export interface GeminiOptions {
   modelEnv?: string;
   mediaResolution?: GeminiMediaResolution;
   thinkingLevel?: GeminiThinkingLevel;
+  /** 있으면 이 환경 변수 값(LOW|MEDIUM|HIGH|ULTRA_HIGH)이 mediaResolution 을 덮어쓴다. 비었거나 틀린 값은 무시 */
+  mediaResolutionEnv?: string;
+  /** 있으면 이 환경 변수 값(MINIMAL|LOW|MEDIUM|HIGH)이 thinkingLevel 을 덮어쓴다. 비었거나 틀린 값은 무시 */
+  thinkingLevelEnv?: string;
 }
 
 export interface AiResponse<O> {

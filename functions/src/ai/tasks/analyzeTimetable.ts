@@ -200,7 +200,14 @@ export const analyzeTimetableTask: AiTask<AnalyzeTimetableInput, AnalyzeTimetabl
   // 400 "too many states for serving" 으로 거부한다(2026-11-18 운영 1회, 로컬 재현). 구조만 보내고
   // 범위·길이·개수는 위 output 스키마와 verify 가 검사한다.
   geminiSchema: "typesOnly",
-  geminiOptions: { modelEnv: "GEMINI_MODEL_ANALYZE_TIMETABLE", mediaResolution: "ULTRA_HIGH", thinkingLevel: "LOW" },
+  // 실험용: ANALYZE_TIMETABLE_RESOLUTION·ANALYZE_TIMETABLE_THINKING 이 올바른 값이면 기본값(ULTRA_HIGH·LOW)을 덮어쓴다.
+  geminiOptions: {
+    modelEnv: "GEMINI_MODEL_ANALYZE_TIMETABLE",
+    mediaResolution: "ULTRA_HIGH",
+    thinkingLevel: "LOW",
+    mediaResolutionEnv: "ANALYZE_TIMETABLE_RESOLUTION",
+    thinkingLevelEnv: "ANALYZE_TIMETABLE_THINKING",
+  },
   authorize: async ({ imagePaths }, ctx, deps) => {
     checkPaths(imagePaths, ctx.uid);
     // mock 모드(에뮬레이터·앱 개발)는 Storage 를 읽지 않는다.

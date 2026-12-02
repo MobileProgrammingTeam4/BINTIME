@@ -114,8 +114,32 @@ export async function runAiTask<I, O>(
 /** 작업이 쓸 모델 ID. 작업별 환경 변수가 비어 있으면 기본 모델(GEMINI_MODEL). */
 export function modelFor<I, O>(task: AiTask<I, O>, deps: AiDeps): string {
   const env = task.geminiOptions?.modelEnv;
-  const own = env ? (deps.taskModel ?? ((name: string) => process.env[name]))(env)?.trim() : undefined;
+  const own = env ? taskEnv(deps, env) : undefined;
   return own || deps.model;
+}
+
+/** 작업별 환경 변수 값(앞뒤 공백 제거, 비면 undefined). 모델 변수와 같은 방식(deps.taskModel, 기본 process.env)으로 읽는다. */
+export function taskEnv(deps: AiDeps, name: string): string | undefined {
+  return (deps.taskModel ?? ((envName: string) => process.env[envName]))(name)?.trim() || undefined;
+}
+
+const MEDIA_RESOLUTIONS: readonly GeminiMediaResolution[] = ["LOW", "MEDIUM", "HIGH", "ULTRA_HIGH"];
+const THINKING_LEVELS: readonly GeminiThinkingLevel[] = ["MINIMAL", "LOW", "MEDIUM", "HIGH"];
+
+function pick<T extends string>(allowed: readonly T[], raw: string | undefined): T | undefined {
+  const value = raw?.toUpperCase();
+  return allowed.find((v) => v === value);
+}
+
+/** 실제로 보낼 해상도·thinking. 작업이 환경 변수를 두었고 값이 올바르면 그 값, 아니면 작업 기본값. */
+export function geminiOptionsFor<I, O>(task: AiTask<I, O>, deps: AiDeps): {
+  mediaResolution?: GeminiMediaResolution;
+  thinkingLevel?: GeminiThinkingLevel;
+} {
+  const options = task.geminiOptions ?? {};
+  const resolution = options.mediaResolutionEnv ? pick(MEDIA_RESOLUTIONS, taskEnv(deps, options.mediaResolutionEnv)) : undefined;
+  const thinking = options.thinkingLevelEnv ? pick(THINKING_LEVELS, taskEnv(deps, options.thinkingLevelEnv)) : undefined;
+  return { mediaResolution: resolution ?? options.mediaResolution, thinkingLevel: thinking ?? options.thinkingLevel };
 }
 
 function parseInput<I, O>(task: AiTask<I, O>, rawInput: unknown): I {
@@ -176,7 +200,7 @@ async function callModel<I, O>(task: AiTask<I, O>, input: I, ctx: AiContext, dep
   if (!task.buildRequest) throw new AiError("AI_NOT_IMPLEMENTED", `${task.name} has no live prompt yet`);
   const model = modelFor(task, deps);
   if (!model) throw new AiError("AI_UNAVAILABLE", "GEMINI_MODEL is not set");
-  const { mediaResolution, thinkingLevel } = task.geminiOptions ?? {};
+  const { mediaResolution, thinkingLevel } = geminiOptionsFor(task, deps);
 
   const request = await task.buildRequest(input, ctx, deps);
   stats.imageBytes = inlineImageBytes(request.contents);
