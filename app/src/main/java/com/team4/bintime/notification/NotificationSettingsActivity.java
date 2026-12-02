@@ -61,6 +61,17 @@ public class NotificationSettingsActivity extends AppCompatActivity {
             });
             rows.addView(toggle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
+        TextView systemSettings = new TextView(this);
+        systemSettings.setText(R.string.notification_permission_system_settings);
+        systemSettings.setTextAppearance(R.style.TextAppearance_BinTime_BodyM);
+        systemSettings.setTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.action_primary));
+        systemSettings.setMinHeight(ChipViews.dp(this, 48));
+        systemSettings.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        systemSettings.setBackgroundResource(android.R.drawable.list_selector_background);
+        systemSettings.setOnClickListener(v -> startActivity(new android.content.Intent(
+                android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName())));
+        rows.addView(systemSettings, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         NotificationPermission.requestOnce(this);
     }
     @Override protected void onStart() { super.onStart(); if (repository != null) observeRemote(); }
