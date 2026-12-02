@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createGetMatchReviewCallable, createSubmitReviewCallable } from "../src/reviews/callable";
 import { getInput, REVIEW_KEYWORDS, reviewId, submitInput } from "../src/reviews/review";
 
@@ -46,6 +46,8 @@ describe("submitReview 입력", () => {
 });
 
 describe("후기 Callable 앞단", () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
   it("미로그인·학교 이메일 아님·잘못된 입력은 저장소 접근 전에 거부한다", async () => {
     for (const callable of [createSubmitReviewCallable(noDb, () => ["kookmin.ac.kr"]), createGetMatchReviewCallable(noDb, () => ["kookmin.ac.kr"])]) {
       await expect(callable.run({ data: { matchId } } as never)).rejects.toMatchObject({ code: "unauthenticated" });
@@ -54,6 +56,19 @@ describe("후기 Callable 앞단", () => {
       await expect(callable.run({ auth: school, data: { matchId: "bad" } } as never))
         .rejects.toMatchObject({ code: "invalid-argument", details: { reason: "INVALID_INPUT", requestId: expect.any(String) } });
     }
+  });
+
+  it("#185 ALLOWED_TEST_EMAILS 의 정확한 주소는 이메일 관문을 지나고(입력 검사까지 감), 미인증·다른 주소·끈 뒤는 거부", async () => {
+    const reviewer = "reviewer.test@example.com"; // 테스트용 가짜 주소
+    const callable = createGetMatchReviewCallable(noDb, () => ["kookmin.ac.kr"]);
+    const call = (email: string, verified: unknown) =>
+      callable.run({ auth: { uid: "reviewer", token: { email, email_verified: verified } }, data: { matchId: "bad" } } as never);
+    vi.stubEnv("ALLOWED_TEST_EMAILS", reviewer);
+    await expect(call(reviewer, true)).rejects.toMatchObject({ code: "invalid-argument" });
+    await expect(call(reviewer, false)).rejects.toMatchObject({ code: "permission-denied" });
+    await expect(call("reviewer.test+1@example.com", true)).rejects.toMatchObject({ code: "permission-denied" });
+    vi.stubEnv("ALLOWED_TEST_EMAILS", "");
+    await expect(call(reviewer, true)).rejects.toMatchObject({ code: "permission-denied" });
   });
 
   it("예상하지 못한 오류는 unavailable/RETRY_LATER 로 바꾼다", async () => {
