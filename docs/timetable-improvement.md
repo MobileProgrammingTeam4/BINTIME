@@ -23,7 +23,7 @@
 | 6 | `analyzeTimetable` 의 이미지 해상도·thinking 을 환경 변수로 덮어쓸 수 있다. |
 | 11 | 이미지가 2장 이상이면 장별로 동시에 Gemini 를 부른다. 전체 제한 시간(100초)은 모든 호출이 같은 마감을 쓰고, 재시도 규칙(일시 오류 1회, 남은 시간이 절반 이상일 때만)은 장마다 따로 적용한다. 하루 호출량은 1회만 차감한다. 일부 장만 실패하면 성공한 장의 수업과 "일부 이미지를 읽지 못했습니다." 경고를 돌려준다. 모두 실패하면 시간 초과가 하나라도 있으면 `AI_TIMEOUT`, 아니면 마지막 오류. 로그에 `parallelCalls`, `parallelFailed` 를 남기고 토큰은 합계, `geminiCallMs` 는 가장 오래 걸린 호출이다. |
 | 7 | 출력 압축 형식(compact). 모델이 수업을 `이름\|요일\|시작 HH:MM\|종료 HH:MM\|건물\|강의실\|신뢰도\|이미지번호` 한 줄로 답하고 서버가 기존 응답 형태로 바꾼다. 형식이 틀린 줄은 작업 5 규칙으로 그 수업만 버린다. 기본은 꺼짐(full). |
-| 8 | `analyzeTimetable` 배포 설정에 `minInstances: 1`, `cpu: 1` 을 넣었다(`functions/src/index.ts`). 시연 뒤 비용을 확인하고 필요 없으면 되돌린다. |
+| 8 | `analyzeTimetable` 의 `minInstances: 1`, `cpu: 1` 은 시연 때만 쓰고 develop 에는 넣지 않았다. 필요하면 `functions/src/index.ts` 의 `analyzeTimetable` 옵션에 `minInstances`·`cpu` 를 넣고 `analyzeTimetable` 만 배포한다. `createAiCallable` 은 이 두 옵션을 받을 수 있다. |
 | 9 | 느린 호출 헤지. 한 호출이 정한 시간 안에 끝나지 않으면 같은 요청을 한 번 더 보내고 먼저 끝난 쪽을 쓴다(다른 쪽은 취소). 기본은 꺼짐. 로그에 `hedged`(실제로 보낸 요청 수), `hedgeWon`(두 번째가 이긴 수)를 남긴다. |
 
 앱 응답 계약(`{courses, warnings}`)은 바꾸지 않았다. 서버가 뺀 수업 수는 응답에 따로 싣지 않으므로 앱의 `droppedCount` 에는 들어가지 않고, 경고 문장으로만 알린다.
@@ -86,13 +86,13 @@ node scripts/eval-analyze-timetable.mjs --images <이미지 폴더> --out <결�
 
 3. 배포 뒤 `ai_call` 로그(`task: analyzeTimetable`)에서 `outcome`, `latencyMs`, `parallelCalls`, `parallelFailed`, `finishReason` 을 확인한다.
 
-`minInstances: 1`(작업 8)은 배포하는 동안 인스턴스 한 대를 계속 켜 두므로 비용이 든다.
+`minInstances`·`cpu`(작업 8)는 develop 에 넣지 않았다. 시연 때 넣어 배포하면 인스턴스 한 대를 계속 켜 두므로 비용이 든다.
 
 ## 되돌리는 방법
 
 - 장별 병렬: `ANALYZE_TIMETABLE_PARALLEL=off` 로 다시 배포한다(코드 변경 없음).
 - compact·헤지·해상도·thinking: 변수를 지우거나 기본값으로 두고 다시 배포한다.
-- 최소 인스턴스·CPU: `functions/src/index.ts` 의 `analyzeTimetable` 옵션에서 `minInstances`, `cpu` 를 지우고 다시 배포한다.
+- 최소 인스턴스·CPU: develop 에는 없다. 시연 때 넣었다면 `functions/src/index.ts` 의 `analyzeTimetable` 옵션에서 `minInstances`, `cpu` 를 지우고 `analyzeTimetable` 만 다시 배포한다.
 - 코드 전체: 이 브랜치의 해당 커밋을 `git revert` 한다. 작업마다 커밋이 하나씩이라 따로 되돌릴 수 있다.
 - 앱 변경(작업 1·2·3·12)은 서버 설정과 무관하며 되돌리려면 해당 커밋을 revert 한 뒤 앱을 다시 빌드한다.
 
