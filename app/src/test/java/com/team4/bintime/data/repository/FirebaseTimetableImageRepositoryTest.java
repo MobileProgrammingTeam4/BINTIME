@@ -136,11 +136,11 @@ public class FirebaseTimetableImageRepositoryTest {
     public void uploadsInOrder_onlyImagePaths_jpegContentType() {
         Recorder r = new Recorder();
         repo.uploadBatch(BATCH, jpegs(3), r);
-        assertEquals("한 번에 하나씩 올린다", Collections.singletonList(path(0)), store.putPaths);
+        assertEquals("3장까지 동시에 시작한다(index 순서)", Arrays.asList(path(0), path(1), path(2)), store.putPaths);
         store.pending.get(0).onProgress(50, 100);
+        store.succeed(2);
         store.succeed(0);
         store.succeed(1);
-        store.succeed(2);
         assertEquals(Arrays.asList(path(0), path(1), path(2)), store.putPaths);
         assertEquals("timetableImages/uid-p2/" + BATCH + "/2.jpg", path(2));
         for (String type : store.contentTypes) assertEquals("image/jpeg", type);
@@ -149,6 +149,86 @@ public class FirebaseTimetableImageRepositoryTest {
         assertTrue(r.events.contains("progress:0:50/100"));
         assertTrue(r.events.contains("progress:2:0/102"));
         assertTrue("성공하면 지우지 않는다", store.deleted.isEmpty());
+    }
+
+    // ── 동시 업로드(최대 3장) ───────────────────────────────────
+
+    @Test
+    public void fiveImages_atMostThreeAtOnce_nextStartsWhenOneFinishes_pathsInIndexOrder() {
+        Recorder r = new Recorder();
+        repo.uploadBatch(BATCH, jpegs(5), r);
+        assertEquals(Arrays.asList(path(0), path(1), path(2)), store.putPaths);
+        store.succeed(1);
+        assertEquals(Arrays.asList(path(0), path(1), path(2), path(3)), store.putPaths);
+        store.succeed(3);
+        assertEquals(5, store.putPaths.size());
+        store.succeed(4);
+        store.succeed(2);
+        assertEquals(0, r.terminalCount());
+        store.succeed(0);
+        assertEquals(1, r.terminalCount());
+        assertEquals(Arrays.asList(path(0), path(1), path(2), path(3), path(4)), r.paths);
+        assertTrue(store.deleted.isEmpty());
+    }
+
+    @Test
+    public void failureWithQueuedImages_neverStartsQueued_deletesStartedOnly() {
+        Recorder r = new Recorder();
+        repo.uploadBatch(BATCH, jpegs(5), r);
+        store.succeed(2);
+        store.fail(0, TimetableImageFailure.Code.NETWORK);
+        assertEquals(Collections.singletonList("error:NETWORK@0"), r.events.subList(r.events.size() - 1, r.events.size()));
+        assertEquals("대기 중이던 4번은 시작하지 않는다", 4, store.putPaths.size());
+        assertTrue(store.canceled.get(1));
+        assertTrue(store.canceled.get(3));
+        assertEquals(Arrays.asList(path(0), path(1), path(2), path(3)), store.deleted);
+        store.fail(1, TimetableImageFailure.Code.CANCELED);
+        store.succeed(3); // 취소가 늦어 올라간 3번은 다시 지운다
+        assertEquals(1, r.terminalCount());
+        assertTrue(store.stored.isEmpty());
+    }
+
+    @Test
+    public void cancelWithQueuedImages_deletesOnlyFinished_andStartsNothingMore() {
+        Recorder r = new Recorder();
+        TimetableImageRepository.Registration reg = repo.uploadBatch(BATCH, jpegs(5), r);
+        store.succeed(0);
+        store.succeed(2);
+        assertEquals(5, store.putPaths.size());
+        reg.cancel();
+        assertEquals(Arrays.asList(path(0), path(2)), store.deleted);
+        assertTrue(store.canceled.get(1));
+        assertTrue(store.canceled.get(3));
+        assertTrue(store.canceled.get(4));
+        store.succeed(4);
+        assertEquals(0, r.terminalCount());
+        assertEquals("취소 직전에 끝난 4번은 도착하면 지운다", Arrays.asList(path(0), path(2), path(4)), store.deleted);
+        assertEquals(5, store.putPaths.size());
+    }
+
+    @Test
+    public void synchronousStore_uploadsAllInOrder() {
+        FirebaseTimetableImageRepository.Store instant = new FirebaseTimetableImageRepository.Store() {
+            @Override
+            public Handle put(String path, byte[] jpeg, String contentType, PutListener listener) {
+                store.putPaths.add(path);
+                listener.onSuccess();
+                return () -> { };
+            }
+
+            @Override
+            public void delete(String path, DeleteListener listener) {
+                store.deleted.add(path);
+                listener.onDone(null);
+            }
+        };
+        FirebaseTimetableImageRepository sync = new FirebaseTimetableImageRepository(instant, () -> uid, cleanupLogs::add);
+        Recorder r = new Recorder();
+        sync.uploadBatch(BATCH, jpegs(5), r);
+        assertEquals(1, r.terminalCount());
+        assertEquals(Arrays.asList(path(0), path(1), path(2), path(3), path(4)), r.paths);
+        assertEquals(r.paths, store.putPaths);
+        assertTrue(store.deleted.isEmpty());
     }
 
     @Test
@@ -190,9 +270,10 @@ public class FirebaseTimetableImageRepositoryTest {
         assertEquals(TimetableImageFailure.Code.NETWORK, r.failure.getCode());
         assertEquals(1, r.failure.getIndex());
         assertTrue(r.failure.isRetryable());
-        // 올라간 0번과 실패한 1번(서버에 남았을 수 있음)만 지운다. 시도하지 않은 2번은 올리지도 지우지도 않는다.
-        assertEquals(Arrays.asList(path(0), path(1)), store.deleted);
-        assertEquals(2, store.putPaths.size());
+        // 동시에 시작한 0~2번을 모두 지운다(실패한 1번·취소한 2번도 서버에 남았을 수 있음). 진행 중인 2번은 취소한다.
+        assertTrue(store.canceled.get(2));
+        assertEquals(Arrays.asList(path(0), path(1), path(2)), store.deleted);
+        assertEquals(3, store.putPaths.size());
         assertTrue(store.stored.isEmpty());
         assertTrue(cleanupLogs.isEmpty());
     }
@@ -219,8 +300,9 @@ public class FirebaseTimetableImageRepositoryTest {
         store.pending.get(0).onProgress(10, 100);
         store.pending.get(0).onSuccess();
         store.pending.get(0).onError(TimetableImageFailure.Code.UNKNOWN);
+        store.succeed(1); // 취소한 다른 장이 뒤늦게 끝나도 알리지 않는다
         assertEquals(before, r.events.size());
-        assertEquals(1, store.putPaths.size());
+        assertEquals(2, store.putPaths.size());
     }
 
     // ── 취소 ─────────────────────────────────────────────────
@@ -234,12 +316,13 @@ public class FirebaseTimetableImageRepositoryTest {
         reg.cancel();
         reg.cancel(); // 여러 번 불러도 안전
         assertTrue("진행 중인 1번 업로드를 취소한다", store.canceled.get(1));
+        assertTrue("진행 중인 2번 업로드를 취소한다", store.canceled.get(2));
         assertEquals(Collections.singletonList(path(0)), store.deleted);
         store.fail(1, TimetableImageFailure.Code.CANCELED);
         store.pending.get(1).onProgress(1, 2);
         assertEquals("취소 뒤에는 콜백 없음", before, r.events.size());
         assertEquals(0, r.terminalCount());
-        assertEquals("다음 이미지는 올리지 않는다", 2, store.putPaths.size());
+        assertEquals("새 이미지는 더 시작하지 않는다", 3, store.putPaths.size());
     }
 
     @Test
@@ -251,7 +334,7 @@ public class FirebaseTimetableImageRepositoryTest {
         assertEquals(Collections.singletonList(path(0)), store.deleted);
         assertTrue(store.stored.isEmpty());
         assertEquals(0, r.terminalCount());
-        assertEquals(1, store.putPaths.size());
+        assertEquals(2, store.putPaths.size());
     }
 
     @Test
