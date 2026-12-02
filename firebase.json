@@ -1,4 +1,13 @@
 {
+  "hosting": {
+    "public": "hosting",
+    "headers": [
+      {
+        "source": "/.well-known/assetlinks.json",
+        "headers": [{ "key": "Content-Type", "value": "application/json" }]
+      }
+    ]
+  },
   "storage": {
     "rules": "storage.rules"
   },
