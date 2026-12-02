@@ -90,4 +90,9 @@
     <string name="timetable_shift_description">%1$s %2$s 시각 30분 %3$s</string>
     <string name="timetable_shift_earlier_word">앞으로</string>
     <string name="timetable_shift_later_word">뒤로</string>
+    <!-- 가입 중 프로필 먼저 입력: 시간표 저장 뒤 보관한 프로필 저장 -->
+    <string name="signup_profile_saving">프로필을 저장하고 있어요</string>
+    <string name="signup_profile_save_failed">%1$s\n시간표는 저장됐어요. 다시 시도하거나 프로필을 다시 입력해 주세요.</string>
+    <string name="signup_profile_retry">다시 시도</string>
+    <string name="signup_profile_reenter">프로필 다시 입력하기</string>
 </resources>
