@@ -29,7 +29,7 @@ public class DepartmentSearchActivity extends AppCompatActivity {
 
     public static final String EXTRA_DEPARTMENT = "department";
 
-    private final List<MockDepartmentRepository.Department> items = new ArrayList<>();
+    private final List<KookminDepartments.Department> items = new ArrayList<>();
     private RecyclerView.Adapter<RowHolder> adapter;
     private StateView stateView;
 
@@ -52,9 +52,9 @@ public class DepartmentSearchActivity extends AppCompatActivity {
 
             @Override
             public void onBindViewHolder(@NonNull RowHolder holder, int position) {
-                MockDepartmentRepository.Department d = items.get(position);
+                KookminDepartments.Department d = items.get(position);
                 holder.name.setText(d.name);
-                holder.college.setText(d.college);
+                holder.college.setText(d.subtitle());
                 holder.select.setOnClickListener(v -> {
                     setResult(RESULT_OK, new Intent().putExtra(EXTRA_DEPARTMENT, d.name));
                     finish();
@@ -79,7 +79,7 @@ public class DepartmentSearchActivity extends AppCompatActivity {
 
     private void render(String query) {
         items.clear();
-        items.addAll(MockDepartmentRepository.search(query));
+        items.addAll(KookminDepartments.search(query));
         adapter.notifyDataSetChanged();
         if (items.isEmpty()) {
             stateView.showEmpty(getString(R.string.department_empty_title), getString(R.string.department_empty_message));

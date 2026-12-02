@@ -5,7 +5,7 @@ import { createChatLeaveCallable, leaveInput } from "../src/chat/leaveCallable";
 
 /** BT-043 Callable 경계: 인증·학교 이메일·입력·오류 변환. 실제 나가기 동작은 emulator-tests/chat-leave.test.ts. */
 const room = "a".repeat(64);
-const school = { email: "me@school.ac.kr", email_verified: true };
+const school = { email: "me@kookmin.ac.kr", email_verified: true };
 
 describe("leaveChatRoom Callable", () => {
   const calls: Array<[string, string]> = [];
@@ -15,7 +15,7 @@ describe("leaveChatRoom Callable", () => {
   const call = (data: unknown, auth?: { uid: string; token: object }) => fn.run({ data, auth, rawRequest: {} } as never);
 
   beforeEach(() => {
-    vi.stubEnv("ALLOWED_EMAIL_SUFFIXES", ".ac.kr,.edu");
+    vi.stubEnv("ALLOWED_EMAIL_SUFFIXES", "kookmin.ac.kr");
     calls.length = 0;
     behavior = async () => ({ chatRoomId: room, left: true });
   });

@@ -19,13 +19,13 @@ public class InterestTagsTest {
     }
     @Test public void tagOnlySaveUpdatesBothProfilesPreservesOtherFieldsAllowsEmptyAndRejectsOtherOwner() {
         MockProfileRepository repository = new MockProfileRepository();
-        UserProfile p = UserProfile.createDefault(); p.setUid("owner"); p.setEmail("private@school.ac.kr");
+        UserProfile p = UserProfile.createDefault(); p.setUid("owner"); p.setEmail("private@kookmin.ac.kr");
         p.setNickname("원래 닉네임"); p.setBio("원래 자기소개"); repository.saveProfile(p, null);
         repository.updateInterestTags("owner", Arrays.asList("#카페", "추가태그"), success());
         repository.getProfile("owner", new ProfileRepository.Callback<UserProfile>() {
             @Override public void onSuccess(UserProfile actual) {
                 assertEquals("원래 닉네임", actual.getNickname()); assertEquals("원래 자기소개", actual.getBio());
-                assertEquals("private@school.ac.kr", actual.getEmail()); assertEquals(Arrays.asList("카페", "추가태그"), actual.getInterestTags());
+                assertEquals("private@kookmin.ac.kr", actual.getEmail()); assertEquals(Arrays.asList("카페", "추가태그"), actual.getInterestTags());
             }
             @Override public void onError(String message) { fail(message); }
         });

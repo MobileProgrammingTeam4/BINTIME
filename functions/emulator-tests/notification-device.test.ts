@@ -6,7 +6,7 @@ import { eventKey } from "../src/notification/service";
 
 const token = "emulator-device-token-123";
 const call = (uid: string, remove = false) => registerNotificationDevice.run({
-  auth: { uid, token: { email: `${uid}@school.ac.kr`, email_verified: true } }, data: { token, remove },
+  auth: { uid, token: { email: `${uid}@kookmin.ac.kr`, email_verified: true } }, data: { token, remove },
 } as never);
 
 describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("BT-039 authenticated logout device removal", () => {
@@ -14,7 +14,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("BT-039 authenticated logo
   beforeAll(() => {
     if (!/^(127\.0\.0\.1|localhost):/.test(process.env.FIRESTORE_EMULATOR_HOST || "")) throw new Error("local emulator required");
     app = initializeApp({ projectId: "demo-bintime-notification-device" }); db = getFirestore(app);
-    oldSuffixes = process.env.ALLOWED_EMAIL_SUFFIXES; process.env.ALLOWED_EMAIL_SUFFIXES = ".ac.kr";
+    oldSuffixes = process.env.ALLOWED_EMAIL_SUFFIXES; process.env.ALLOWED_EMAIL_SUFFIXES = "kookmin.ac.kr";
   });
   beforeEach(async () => { await db.doc(`notificationDevices/${eventKey(token)}`).delete(); });
   afterAll(async () => {
@@ -34,7 +34,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("BT-039 authenticated logo
   });
   it("refuses anonymous cleanup and client supplied UIDs", async () => {
     await expect(registerNotificationDevice.run({ data: { token, remove: true } } as never)).rejects.toMatchObject({ code: "unauthenticated" });
-    await expect(registerNotificationDevice.run({ auth: { uid: "a", token: { email: "a@school.ac.kr", email_verified: true } },
+    await expect(registerNotificationDevice.run({ auth: { uid: "a", token: { email: "a@kookmin.ac.kr", email_verified: true } },
       data: { token, remove: true, uid: "b" } } as never)).rejects.toMatchObject({ code: "invalid-argument" });
   });
 });
