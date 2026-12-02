@@ -1,5 +1,6 @@
 package com.team4.bintime.timetable;
 
+import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
@@ -30,6 +31,8 @@ import com.team4.bintime.data.recognition.TimetableRecognitionRepositories;
 import com.team4.bintime.data.repository.TimetableImageFailure;
 import com.team4.bintime.data.repository.TimetableImagePaths;
 import com.team4.bintime.data.repository.TimetableImageRepositories;
+import com.team4.bintime.profile.ProfileSetupActivity;
+import com.team4.bintime.signup.SignupProfileFirst;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -52,6 +55,18 @@ import java.util.concurrent.Executors;
 public class TimetableUploadActivity extends AppCompatActivity {
     private static final int MAX_IMAGES = TimetableImagePaths.MAX_IMAGES;
     private static final String STATE_IMAGES = "timetable_images";
+    /** 가입 중 여는 경우(TimetableSelectModeActivity 가 넣는다). 마이 페이지에서 열면 없다. */
+    static final String EXTRA_SIGNUP = "timetable_upload_signup";
+    static final String EXTRA_SIGNUP_EMAIL = "timetable_upload_signup_email";
+    private static final String STATE_PROFILE_OPENED = "timetable_upload_profile_opened";
+    private static final String STATE_PROFILE_SHOWING = "timetable_upload_profile_showing";
+
+    /** 가입 중 프로필 먼저 입력 화면을 이번 화면에서 이미 열었는지(한 번만 연다). */
+    private boolean profileOpened;
+    /** 그 프로필 화면이 위에 떠 있는지. 떠 있는 동안에는 검수 화면을 열지 않고 돌아온 뒤 연다. */
+    private boolean profileShowing;
+    /** analyze() 호출 중. 그 사이 동기로 끝난 인식 결과로 검수를 먼저 열지 않게 한다. */
+    private boolean analyzing;
 
     private final ExecutorService thumbnails = Executors.newSingleThreadExecutor();
     private TimetableUploadViewModel upload;
@@ -65,6 +80,19 @@ public class TimetableUploadActivity extends AppCompatActivity {
     /** [BT-026] 인식 실패 시 수동 입력. 저장까지 끝나면 같은 방식으로 결과를 넘긴다. */
     private final ActivityResultLauncher<Intent> manual = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), this::finishIfSaved);
+    /** 가입 중 프로필 미리 입력. 저장하든 뒤로 가든 분석은 계속되고, 인식이 끝났으면 바로 검수를 연다. */
+    private final ActivityResultLauncher<Intent> deferredProfile = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                profileShowing = false;
+                openRecognitionIfReady();
+            });
+
+    /** 가입 중 시간표 이미지 등록. 가입 이메일을 함께 넘긴다. */
+    static Intent forSignup(Context context, String email) {
+        return new Intent(context, TimetableUploadActivity.class)
+                .putExtra(EXTRA_SIGNUP, true)
+                .putExtra(EXTRA_SIGNUP_EMAIL, email);
+    }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -78,6 +106,8 @@ public class TimetableUploadActivity extends AppCompatActivity {
         upload.attach(TimetableImageRepositories.get(this), TimetableRecognitionRepositories.get(this),
                 getApplicationContext().getContentResolver(), originals);
         if (state != null) {
+            profileOpened = state.getBoolean(STATE_PROFILE_OPENED);
+            profileShowing = state.getBoolean(STATE_PROFILE_SHOWING);
             // 회전이면 ViewModel에 선택이 남아 있다. 프로세스가 종료됐다가 돌아온 경우에만 다시 검사한다.
             upload.restoreIfEmpty(state.getParcelableArrayList(STATE_IMAGES));
         }
@@ -85,9 +115,51 @@ public class TimetableUploadActivity extends AppCompatActivity {
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
         findViewById(R.id.btnSelectFromGallery).setOnClickListener(v -> openGallery());
         // 분석 시작 경로는 이것 하나다. 판정은 ViewModel(TimetableUploadController.canAnalyze)이 한다.
-        findViewById(R.id.btnAnalyze).setOnClickListener(v -> upload.analyze());
+        findViewById(R.id.btnAnalyze).setOnClickListener(v -> analyze());
         findViewById(R.id.timetable_upload_manual).setOnClickListener(v -> openManualInput());
         upload.getScreen().observe(this, this::render);
+    }
+
+    /** 분석 시작. 가입 중이고 실제로 분석을 시작했으면 기다리는 동안 프로필을 먼저 입력받는다(한 번만). */
+    private void analyze() {
+        analyzing = true;
+        TimetableUploadController.AnalyzeResult result;
+        try {
+            result = upload.analyze();
+        } finally {
+            analyzing = false;
+        }
+        String email = signupEmail();
+        if (SignupProfileFirst.shouldOpenDeferredProfile(SignupProfileFirst.ENABLED, email, profileOpened,
+                SignupProfileFirst.store(), toStart(result))) {
+            profileOpened = true;
+            profileShowing = true;
+            deferredProfile.launch(new Intent(this, ProfileSetupActivity.class)
+                    .putExtra(ProfileSetupActivity.EXTRA_MODE, ProfileSetupActivity.MODE_CREATE_DEFERRED)
+                    .putExtra(ProfileSetupActivity.EXTRA_USER_EMAIL, email));
+            return;
+        }
+        openRecognitionIfReady();
+    }
+
+    /** 가입 중이면 가입 이메일, 아니면 null(마이 페이지에서 새로 등록). */
+    private String signupEmail() {
+        Intent intent = getIntent();
+        return intent.getBooleanExtra(EXTRA_SIGNUP, false) ? intent.getStringExtra(EXTRA_SIGNUP_EMAIL) : null;
+    }
+
+    static SignupProfileFirst.AnalyzeStart toStart(TimetableUploadController.AnalyzeResult result) {
+        if (result == null) return SignupProfileFirst.AnalyzeStart.NONE;
+        switch (result) {
+            case STARTED:
+                return SignupProfileFirst.AnalyzeStart.STARTED;
+            case RECOGNIZING:
+                return SignupProfileFirst.AnalyzeStart.RECOGNIZING;
+            case OPEN_REVIEW:
+                return SignupProfileFirst.AnalyzeStart.OPEN_REVIEW;
+            default:
+                return SignupProfileFirst.AnalyzeStart.NONE;
+        }
     }
 
     /** [BT-026] 검수가 끝나면(저장이든 뒤로든) 인식에 쓴 이미지를 지운다(실패는 사용자에게 보이지 않음). */
@@ -143,6 +215,8 @@ public class TimetableUploadActivity extends AppCompatActivity {
         progress.setVisibility(screen.upload.isBusy() || screen.recognizing ? View.VISIBLE : View.GONE);
         progress.setIndeterminate(!uploading);
         if (uploading) progress.setProgress(screen.upload.progressPercent);
+        findViewById(R.id.timetable_upload_wait_hint).setVisibility(
+                screen.recognizing ? View.VISIBLE : View.GONE);
 
         LinearLayout previews = findViewById(R.id.timetable_previews);
         for (int i = 0; i < previews.getChildCount(); i++) {
@@ -159,7 +233,7 @@ public class TimetableUploadActivity extends AppCompatActivity {
         errors.setText(message);
         errors.setVisibility(message != null ? View.VISIBLE : View.GONE);
         findViewById(R.id.timetable_upload_manual).setVisibility(
-                RecognitionMessages.offersManualInput(screen.recognitionFailure) ? View.VISIBLE : View.GONE);
+                RecognitionMessages.showsManualInput(screen) ? View.VISIBLE : View.GONE);
 
         openRecognitionIfReady();
     }
@@ -187,6 +261,8 @@ public class TimetableUploadActivity extends AppCompatActivity {
     /** 인식이 끝났으면 결과를 검수 화면으로 한 번만 넘긴다(중복 병합은 RecognitionDrafts). */
     private void openRecognitionIfReady() {
         if (isFinishing() || isDestroyed()) return;
+        // 가입 중 프로필을 입력하는 동안에는 결과를 두었다가 그 화면에서 돌아온 뒤 연다.
+        if (analyzing || profileShowing) return;
         RecognitionResult result = upload.takeRecognition();
         if (result == null) return;
         review.launch(TimetableReviewActivity.forRecognition(this, RecognitionDrafts.toDraft(result),
@@ -317,6 +393,8 @@ public class TimetableUploadActivity extends AppCompatActivity {
     protected void onSaveInstanceState(@NonNull Bundle out) {
         super.onSaveInstanceState(out);
         out.putParcelableArrayList(STATE_IMAGES, new ArrayList<>(upload.selection()));
+        out.putBoolean(STATE_PROFILE_OPENED, profileOpened);
+        out.putBoolean(STATE_PROFILE_SHOWING, profileShowing);
     }
 
     @Override

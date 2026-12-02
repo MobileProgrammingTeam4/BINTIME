@@ -54,6 +54,13 @@ final class RecognitionMessages {
         return failure != null;
     }
 
+    /** 화면 판단: 인식 실패 또는 이미지 업로드 실패면 수동 입력을 보인다. 업로드 중에는 숨긴다. */
+    static boolean showsManualInput(TimetableUploadScreen screen) {
+        if (screen == null || screen.upload.isBusy()) return false;
+        return screen.upload.phase == TimetableUploadState.Phase.FAILED
+                || offersManualInput(screen.recognitionFailure);
+    }
+
     /** 검수 행 판정 → 짧은 표시 문구. 표시 순서는 막는 것 먼저. */
     static int flag(RecognitionReview.Flag flag) {
         switch (flag) {

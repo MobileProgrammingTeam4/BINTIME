@@ -19,9 +19,11 @@ import java.util.function.Supplier;
  *   <li>경로는 {@link TimetableImagePaths#imagePath}로만 만든다: {@code timetableImages/{uid}/{batchId}/{i}.jpg}.
  *       Storage Rules(#107)는 같은 경로 덮어쓰기(update)를 허용하지 않으므로, 앱은 분석마다 새 batchId 를 쓴다
  *       ({@code TimetableImageUploader.start}).</li>
- *   <li>이미지는 순서대로 하나씩 {@code putBytes}(contentType {@code image/jpeg})로 올린다. 진행률은 이미지별로 알린다.</li>
- *   <li>실패: 실패를 먼저 알린 뒤, 이번 묶음에서 시도한 0..i번 경로를 최선 시도로 지운다(실패한 i번도 서버에 남았을 수
- *       있어 포함, 없는 파일은 성공). 정리 실패는 사용자에게 알리지 않고 로그(오류 코드만)만 남긴다.</li>
+ *   <li>이미지는 index 순서로 시작해 최대 {@link #MAX_PARALLEL_UPLOADS}장씩 동시에 {@code putBytes}(contentType
+ *       {@code image/jpeg})로 올린다. 진행률은 이미지별로 알리고, 성공 경로 목록은 index 순서다.</li>
+ *   <li>실패: 한 장이라도 실패하면 진행 중인 다른 업로드를 취소하고 실패를 한 번 알린 뒤, 이번 묶음에서 시작한 경로를
+ *       모두 최선 시도로 지운다(실패한 것도 서버에 남았을 수 있어 포함, 없는 파일은 성공). 정리 실패는 사용자에게 알리지
+ *       않고 로그(오류 코드만)만 남긴다.</li>
  *   <li>취소({@link Registration#cancel}): 진행 중 업로드를 취소하고, 이미 올라간 이미지를 지운다. 취소 뒤에는 콜백을
  *       부르지 않는다. 취소 직전에 끝나 버린 업로드는 결과가 도착하면 지운다.</li>
  *   <li>콜백·상태는 메인 스레드에서만 다룬다(Firebase Task 리스너가 메인 스레드에서 불림).</li>
@@ -31,6 +33,8 @@ import java.util.function.Supplier;
 public final class FirebaseTimetableImageRepository implements TimetableImageRepository {
 
     private static final String TAG = "TimetableImages";
+    /** 한 묶음에서 동시에 올리는 최대 장수 */
+    static final int MAX_PARALLEL_UPLOADS = 3;
 
     /** Storage 호출. 단위 테스트는 가짜 구현을 넣는다. */
     interface Store {
@@ -99,7 +103,7 @@ public final class FirebaseTimetableImageRepository implements TimetableImageRep
             return () -> { };
         }
         Batch batch = new Batch(uid, batchId, new ArrayList<>(jpegs), listener);
-        batch.next(0);
+        batch.fill();
         return batch;
     }
 
@@ -178,82 +182,117 @@ public final class FirebaseTimetableImageRepository implements TimetableImageRep
         }
     }
 
-    /** 한 번의 uploadBatch. 메인 스레드에서만 다룬다. */
+    /**
+     * 한 번의 uploadBatch. 메인 스레드에서만 다룬다. 최대 {@link #MAX_PARALLEL_UPLOADS}장을 동시에 올리고, 하나가 끝나면
+     * 다음 이미지를 시작한다. 성공 경로 목록은 끝난 순서와 관계없이 index 순서다.
+     */
     private final class Batch implements Registration {
         private final String uid;
         private final String batchId;
         private final List<byte[]> jpegs;
         private final UploadListener listener;
-        private final List<String> uploaded = new ArrayList<>();
+        /** index 별 진행 중 업로드 핸들. 끝났거나 시작 전이면 null. */
+        private final Store.Handle[] inFlight;
+        /** index 별 업로드 성공 여부 */
+        private final boolean[] uploaded;
+        private int uploadedCount;
+        /** 다음에 시작할 index. 0..nextIndex-1 은 시작했다(실패 정리 대상). */
+        private int nextIndex;
+        private int active;
         /** 성공·실패·취소로 끝났다. 이후 사용자 콜백은 부르지 않는다. */
         private boolean finished;
-        private int inFlightIndex = -1;
-        private Store.Handle inFlight;
 
         Batch(String uid, String batchId, List<byte[]> jpegs, UploadListener listener) {
             this.uid = uid;
             this.batchId = batchId;
             this.jpegs = jpegs;
             this.listener = listener;
+            this.inFlight = new Store.Handle[jpegs.size()];
+            this.uploaded = new boolean[jpegs.size()];
         }
 
-        void next(int index) {
-            if (finished) return;
-            if (index == jpegs.size()) {
+        /** 동시 업로드 수가 상한보다 적으면 다음 이미지를 시작한다. */
+        void fill() {
+            if (jpegs.isEmpty() && !finished) {
                 finished = true;
-                inFlight = null;
-                listener.onSuccess(Collections.unmodifiableList(new ArrayList<>(uploaded)));
+                listener.onSuccess(Collections.emptyList());
                 return;
             }
+            while (!finished && active < MAX_PARALLEL_UPLOADS && nextIndex < jpegs.size()) {
+                start(nextIndex++);
+            }
+        }
+
+        private void start(int index) {
             String path = TimetableImagePaths.imagePath(uid, batchId, index);
             byte[] jpeg = jpegs.get(index);
+            active++;
             listener.onProgress(index, 0, jpeg.length);
-            inFlightIndex = index;
+            boolean[] settled = {false};
             Store.Handle handle = store.put(path, jpeg, TimetableImagePaths.CONTENT_TYPE, new Store.PutListener() {
-                private boolean settled;
-
                 @Override
                 public void onProgress(long sentBytes, long totalBytes) {
-                    if (finished || settled) return;
+                    if (finished || settled[0]) return;
                     listener.onProgress(index, sentBytes, totalBytes);
                 }
 
                 @Override
                 public void onSuccess() {
-                    if (settled) return;
-                    settled = true;
+                    if (settled[0]) return;
+                    settled[0] = true;
                     if (finished) {
-                        // 취소 직전에 끝난 업로드: 남기지 않는다.
+                        // 취소·실패 직전에 끝난 업로드: 남기지 않는다.
                         deleteQuietly(path);
                         return;
                     }
-                    uploaded.add(path);
-                    next(index + 1);
+                    active--;
+                    inFlight[index] = null;
+                    uploaded[index] = true;
+                    uploadedCount++;
+                    if (uploadedCount == jpegs.size()) {
+                        finished = true;
+                        List<String> paths = new ArrayList<>();
+                        for (int i = 0; i < jpegs.size(); i++) paths.add(TimetableImagePaths.imagePath(uid, batchId, i));
+                        listener.onSuccess(Collections.unmodifiableList(paths));
+                        return;
+                    }
+                    fill();
                 }
 
                 @Override
                 public void onError(TimetableImageFailure.Code code) {
-                    if (settled) return;
-                    settled = true;
-                    if (finished) return; // 취소로 끝난 업로드
+                    if (settled[0]) return;
+                    settled[0] = true;
+                    if (finished) return; // 취소나 다른 이미지 실패로 이미 끝난 묶음
                     finished = true;
-                    inFlight = null;
+                    active--;
+                    inFlight[index] = null;
+                    cancelInFlight();
                     listener.onError(TimetableImageFailure.atImage(code, index, "upload"));
-                    for (String p : batchPaths(uid, batchId, index)) deleteQuietly(p);
+                    // 시작한 이미지(0..nextIndex-1)를 모두 지운다. 실패한 것도 서버에 남았을 수 있어 포함한다.
+                    for (String p : batchPaths(uid, batchId, nextIndex - 1)) deleteQuietly(p);
                 }
             });
-            // 가짜 저장소처럼 put 안에서 바로 끝나면 이미 다음 이미지로 넘어갔으므로 이 핸들을 보관하지 않는다.
-            if (!finished && inFlightIndex == index) inFlight = handle;
+            // 가짜 저장소처럼 put 안에서 바로 끝나면 이 핸들을 보관하지 않는다.
+            if (!finished && !settled[0]) inFlight[index] = handle;
+        }
+
+        private void cancelInFlight() {
+            for (int i = 0; i < inFlight.length; i++) {
+                Store.Handle handle = inFlight[i];
+                inFlight[i] = null;
+                if (handle != null) handle.cancel();
+            }
         }
 
         @Override
         public void cancel() {
             if (finished) return;
             finished = true;
-            Store.Handle handle = inFlight;
-            inFlight = null;
-            if (handle != null) handle.cancel();
-            for (String path : uploaded) deleteQuietly(path);
+            cancelInFlight();
+            for (int i = 0; i < uploaded.length; i++) {
+                if (uploaded[i]) deleteQuietly(TimetableImagePaths.imagePath(uid, batchId, i));
+            }
         }
 
         private void deleteQuietly(String path) {

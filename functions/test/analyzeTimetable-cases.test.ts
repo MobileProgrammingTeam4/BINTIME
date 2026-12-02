@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AiError } from "../src/ai/errors";
 import { runAiTask } from "../src/ai/gateway";
-import { analyzeTimetableTask } from "../src/ai/tasks/analyzeTimetable";
+import { PARTIAL_COURSES_WARNING, analyzeTimetableTask } from "../src/ai/tasks/analyzeTimetable";
 import { ctx, expectReason, makeDeps, type Step } from "./helpers";
 
 /**
@@ -32,6 +32,8 @@ const reply = (courses: unknown[], warnings: string[] = []): Step => ({ text: JS
 
 function liveDeps(steps: Step[]) {
   const deps = makeDeps({ mode: "live", steps });
+  // 여러 장을 한 번에 보내는 기존 경로를 검사한다(장별 동시 호출은 analyzeTimetable-parallel.test.ts).
+  deps.taskModel = (name) => (name === "ANALYZE_TIMETABLE_PARALLEL" ? "off" : undefined);
   const bytes = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
   deps.readImage = async () => ({ contentType: "image/jpeg", size: bytes.length, bytes });
   return deps;
@@ -101,10 +103,13 @@ describe("BT-057 D: AI 응답 오류", () => {
     expect(used(deps)).toEqual([1]);
   });
 
-  it("D4 정상 수업 사이에 하나만 틀려도 일부만 돌려주지 않고 전체를 거부한다", async () => {
+  it("D4 정상 수업 사이에 하나만 틀리면 그 수업만 빼고 경고와 함께 돌려준다(작업 5)", async () => {
     const mixed = reply([course(), without("dayOfWeek"), course({ dayOfWeek: 3 })]);
     const deps = liveDeps([mixed, mixed]);
-    await expectReason(run(1, deps), "AI_INVALID_OUTPUT");
+    const res = await run(1, deps);
+    expect(res.data.courses.map((c) => c.dayOfWeek)).toEqual([1, 3]);
+    expect(res.data.warnings).toEqual([PARTIAL_COURSES_WARNING]);
+    expect(deps.client.calls).toHaveLength(1);
   });
 
   it("D5 30분 단위가 아닌 시각은 정상이며 반올림하지 않는다", async () => {
