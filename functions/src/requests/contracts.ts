@@ -6,6 +6,9 @@ import { z } from "zod";
 export const createInput = z.object({
   candidateId: z.string().min(1).max(200).regex(/^[A-Za-z0-9:_-]+$/),
   clientRequestId: z.uuid(),
+  // Comparison guard only. The resolver still computes the authoritative time inside the transaction.
+  expectedTime: z.object({ meetingDate: z.iso.date(), startMinute: z.number().int().min(0).max(1439),
+    endMinute: z.number().int().min(1).max(1440) }).strict().refine(s => s.startMinute < s.endMinute).optional(),
 }).strict();
 export const cancelInput = z.object({ requestId: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
 export const respondInput = z.object({

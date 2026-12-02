@@ -61,6 +61,8 @@ public class TimetableWeekFragment extends Fragment {
     private final Runnable saveRunnable = this::flushFreeSlots;
 
     private AsyncTimetableRepository.Registration registration;
+    private com.team4.bintime.request.RequestRepository.Registration matchRegistration;
+    private String matchFingerprint;
     /** 화면에 그리는 시간표. 구독 값으로 바뀌며, 칸을 누르면 선택만 바뀐다. */
     private TimetableDraft draft = new TimetableDraft(Collections.emptyList());
     /** 마지막으로 받은 저장소 값. 저장 실패·저장 완료 뒤 다시 그릴 때 쓴다. */
@@ -155,11 +157,17 @@ public class TimetableWeekFragment extends Fragment {
         super.onStart();
         rebindIfAccountChanged();
         subscribe();
+        matchFingerprint = null;
+        matchRegistration = ((MainActivity) requireActivity()).requests().observe(() -> {
+            String key = com.team4.bintime.request.ConfirmedMatchWindow.fingerprint(((MainActivity) requireActivity()).requests().activeMatches());
+            if (!key.equals(matchFingerprint)) { matchFingerprint = key; render(); }
+        });
     }
 
     @Override
     public void onStop() {
         flushFreeSlots();
+        if (matchRegistration != null) { matchRegistration.remove(); matchRegistration = null; }
         if (registration != null) {
             registration.remove();
             registration = null;
@@ -232,7 +240,7 @@ public class TimetableWeekFragment extends Fragment {
         MainActivity host = (MainActivity) requireActivity();
         TimetableWeekView week = view.findViewById(R.id.timetable_week);
         week.setTitle("주간 시간표");
-        week.bind(draft, () -> onCellToggled(view, host));
+        week.bind(draft, host.requests().activeMatches(), () -> onCellToggled(view, host));
         MaterialSwitch toggle = view.findViewById(R.id.switchMatching);
         toggle.setOnCheckedChangeListener(null);
         toggle.setChecked(host.isMatchingOn());
@@ -286,15 +294,18 @@ public class TimetableWeekFragment extends Fragment {
             return;
         }
         LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
-        TimetableDraft.FreeWindow next = draft.nextFreeWindow(now);
+        com.team4.bintime.request.ConfirmedMatchWindow next = com.team4.bintime.request.ConfirmedMatchWindow.next(
+                draft.freeCells(), now, host.matchingMinimum(), host.requests().activeMatches());
         if (next == null) {
             title.setText("매칭 할 공강이 없어요");
             description.setText("시간표에서 공강시간을 선택해주세요");
             return;
         }
         String date = next.date.equals(now.toLocalDate()) ? "오늘" : next.date.format(DateTimeFormatter.ofPattern("M/d"));
-        String day = TimetableDraft.DAYS[next.date.getDayOfWeek().getValue() - 1];
-        title.setText(date + "(" + day + ") " + TimetableWeekView.slotRange(next.start, next.end) + " 공강 매칭중");
+        String day = next.date.getDayOfWeek().getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.KOREAN);
+        String time = String.format(java.util.Locale.ROOT, "%02d:%02d ~ %02d:%02d", next.startMinute / 60,
+                next.startMinute % 60, next.endMinute / 60, next.endMinute % 60);
+        title.setText(date + "(" + day + ") " + time + " 공강 매칭중");
         description.setText("가장 가까운 공강으로 매칭이 진행돼요");
     }
 }

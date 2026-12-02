@@ -52,6 +52,10 @@ export class RequestService {
         throw requestError("resource-exhausted", "REQUEST_COOLDOWN", "요청 취소 후 1분 동안은 새로 신청할 수 없어요.");
       }
       const s = validateSnapshot(fromUid, await this.candidates.resolve(tx, fromUid, input.candidateId, now), now);
+      const expected = input.expectedTime;
+      if (expected && (expected.meetingDate !== s.meetingDate || expected.startMinute !== s.startMinute || expected.endMinute !== s.endMinute)) {
+        throw requestError("failed-precondition", "CANDIDATE_CHANGED", "매칭 시간이 바뀌었어요. 다시 검색해주세요.");
+      }
       const recipientGuard = await tx.get(this.db.doc(`requestUserGuards/${s.toUid}`));
       const reverse = await tx.get(this.db.collection("matchRequestGuards").doc(key(s.toUid, fromUid)));
       if (reverse.exists) {
