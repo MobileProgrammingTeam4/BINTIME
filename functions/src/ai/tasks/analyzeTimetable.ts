@@ -2,6 +2,7 @@ import { logger } from "firebase-functions";
 import { z } from "zod";
 import { AiError } from "../errors";
 import type { ModelRequest } from "../gemini";
+import { taskEnv } from "../gateway";
 import type { AiContext, AiDeps, AiTask, StoredImage } from "../types";
 import { text } from "./shared";
 
@@ -117,6 +118,78 @@ export const PROMPT = [
   "warnings: 최상위에만 두는 짧은 일반 안내 문장(최대 20개). 시간표가 아니거나 수업이 없으면 courses 는 빈 배열, warnings 에 \"시간표를 찾을 수 없습니다.\"를 넣는다.",
   "학생 이름·학번 등 개인정보는 어디에도 쓰지 않는다. courses 는 최대 60개.",
 ].join("\n");
+
+/** 기존 PROMPT 에서 여러 이미지를 가정한 줄(sourceImageIndex 지침). 한 장 호출에서는 {@link SINGLE_IMAGE_SOURCE_LINE} 으로 바꾼다. */
+const MULTI_IMAGE_SOURCE_LINE_PREFIX = "- sourceImageIndex:";
+const SINGLE_IMAGE_SOURCE_LINE = "- sourceImageIndex: 이미지가 1장이므로 항상 0.";
+
+/** 이미지 1장만 보내는 장별 호출의 지시. 기존 PROMPT 와 같고 이미지 번호·여러 이미지 지침만 "이미지 1장"으로 바꾼다. */
+export const SINGLE_IMAGE_PROMPT = singleImagePrompt(PROMPT);
+
+function singleImagePrompt(prompt: string): string {
+  const lines = prompt.split("\n");
+  const at = lines.findIndex((line) => line.startsWith(MULTI_IMAGE_SOURCE_LINE_PREFIX));
+  if (at < 0) throw new Error("analyzeTimetable prompt has no sourceImageIndex line");
+  lines[at] = SINGLE_IMAGE_SOURCE_LINE;
+  return lines.join("\n");
+}
+
+/** 장별 동시 인식 끄기(기본 켜짐). off 면 지금처럼 모든 이미지를 한 번에 보낸다. */
+export const PARALLEL_ENV = "ANALYZE_TIMETABLE_PARALLEL";
+/** 장별 호출 중 일부가 실패했을 때 warnings 에 한 번 넣는 문장. */
+export const PARTIAL_IMAGES_WARNING = "일부 이미지를 읽지 못했습니다.";
+
+function parallelEnabled(deps: AiDeps): boolean {
+  const value = taskEnv(deps, PARALLEL_ENV)?.toLowerCase();
+  return !(value === "off" || value === "false" || value === "0");
+}
+
+/** 응답의 수업마다 sourceImageIndex 를 index 로 바꾼다(모델이 준 값은 믿지 않는다). 구조가 다르면 그대로 둔다. */
+function withSourceIndex(raw: unknown, index: number): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const root = raw as Record<string, unknown>;
+  if (!Array.isArray(root.courses)) return raw;
+  const courses = root.courses.map((c) =>
+    c && typeof c === "object" && !Array.isArray(c) ? { ...(c as Record<string, unknown>), sourceImageIndex: index } : c);
+  return { ...root, courses };
+}
+
+/** 장별 응답 하나를 검사한다: 수업별 검사(작업 5) → output 스키마. 틀리면 AI_INVALID_OUTPUT(그 장만 재시도). */
+export function parseImagePart(raw: unknown, index: number): AnalyzeTimetableOutput {
+  const kept = keepValidCourses(withSourceIndex(raw, 0), 1);
+  const parsed = output.safeParse(kept);
+  if (!parsed.success) throw new AiError("AI_INVALID_OUTPUT", "output schema", { transient: true });
+  return { ...parsed.data, courses: parsed.data.courses.map((c) => ({ ...c, sourceImageIndex: index })) };
+}
+
+/**
+ * 장별 결과를 이미지 순서대로 합친다. 같은 수업의 중복 정리는 앱이 한다. 안내 문장은 같은 문장을 한 번만 둔다.
+ * 실패한 장이 있으면 {@link PARTIAL_IMAGES_WARNING}. 합친 수업이 60개를 넘으면 앞의 60개만 두고 {@link PARTIAL_COURSES_WARNING}.
+ */
+export function mergeImageParts(parts: Array<AnalyzeTimetableOutput | undefined>): AnalyzeTimetableOutput {
+  const done = parts.filter((p): p is AnalyzeTimetableOutput => p !== undefined);
+  let courses = done.flatMap((p) => p.courses);
+  let warnings: string[] = [...new Set(done.flatMap((p) => p.warnings))].slice(0, MAX_WARNINGS);
+  if (courses.length > MAX_COURSES) {
+    courses = courses.slice(0, MAX_COURSES);
+    warnings = addWarningOnce(warnings, PARTIAL_COURSES_WARNING) as string[];
+  }
+  if (done.length < parts.length) warnings = addWarningOnce(warnings, PARTIAL_IMAGES_WARNING) as string[];
+  return { courses, warnings };
+}
+
+/** 장별 호출 요청 하나(이미지 1장). */
+function imageRequest(bytes: Buffer): ModelRequest {
+  return {
+    systemInstruction: SINGLE_IMAGE_PROMPT,
+    contents: [{ role: "user", parts: [{ text: "시간표 이미지 1장." }, { inlineData: { mimeType: JPEG_CONTENT_TYPE, data: bytes.toString("base64") } }] }],
+    temperature: 0,
+    maxOutputTokens: MAX_OUTPUT_TOKENS,
+  };
+}
+
+/** 출력(60개 × 약 80토큰)과 생각 토큰을 함께 센다. 5장 한 호출에서 생각만 7,860토큰을 써 8192 에서 잘린 적이 있다(#146). */
+const MAX_OUTPUT_TOKENS = 16_384;
 
 /** authorize 에서 읽은 이미지. buildRequest 가 꺼내 쓰고 지운다. 요청이 끝나면 ctx 와 함께 사라진다. */
 const imageCache = new WeakMap<AiContext, Buffer[]>();
@@ -236,14 +309,17 @@ export const analyzeTimetableTask: AiTask<AnalyzeTimetableInput, AnalyzeTimetabl
       warnings: last > 0 ? ["여러 이미지에서 같은 수업이 발견되었습니다."] : [],
     };
   },
+  // 이미지 2장 이상이면 한 장씩 따로 동시에 부른다(가장 느린 한 장의 시간). 1장이거나 ANALYZE_TIMETABLE_PARALLEL=off 면 한 번 호출.
+  parallel: {
+    requests: async ({ imagePaths }, ctx, deps) => {
+      if (imagePaths.length < 2 || !parallelEnabled(deps)) return null;
+      return (await takeImages(imagePaths, ctx, deps)).map(imageRequest);
+    },
+    part: (raw, index) => parseImagePart(raw, index),
+    merge: (parts) => mergeImageParts(parts),
+  },
   buildRequest: async ({ imagePaths }, ctx, deps): Promise<ModelRequest> => {
-    let images = imageCache.get(ctx);
-    imageCache.delete(ctx);
-    // authorize 를 거치지 않은 호출(이론상 없음)도 같은 검사를 거친다.
-    if (!images) {
-      checkPaths(imagePaths, ctx.uid);
-      images = await readImages(imagePaths, ctx, deps);
-    }
+    const images = await takeImages(imagePaths, ctx, deps);
     const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
       { text: `시간표 이미지 ${images.length}장. 각 이미지 앞의 번호가 sourceImageIndex 다.` },
     ];
@@ -255,8 +331,16 @@ export const analyzeTimetableTask: AiTask<AnalyzeTimetableInput, AnalyzeTimetabl
       systemInstruction: PROMPT,
       contents: [{ role: "user", parts }],
       temperature: 0,
-      // 출력(60개 × 약 80토큰)과 생각 토큰을 함께 센다. 5장 한 호출에서 생각만 7,860토큰을 써 8192 에서 잘린 적이 있다(#146).
-      maxOutputTokens: 16_384,
+      maxOutputTokens: MAX_OUTPUT_TOKENS,
     };
   },
 };
+
+/** authorize 에서 읽어 둔 이미지를 꺼낸다(한 번만 읽는다). 없으면(authorize 를 거치지 않은 호출, 이론상 없음) 같은 검사를 거쳐 읽는다. */
+async function takeImages(imagePaths: string[], ctx: AiContext, deps: AiDeps): Promise<Buffer[]> {
+  const cached = imageCache.get(ctx);
+  imageCache.delete(ctx);
+  if (cached) return cached;
+  checkPaths(imagePaths, ctx.uid);
+  return readImages(imagePaths, ctx, deps);
+}

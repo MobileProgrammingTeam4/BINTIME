@@ -32,6 +32,8 @@ const reply = (courses: unknown[], warnings: string[] = []): Step => ({ text: JS
 
 function liveDeps(steps: Step[]) {
   const deps = makeDeps({ mode: "live", steps });
+  // 여러 장을 한 번에 보내는 기존 경로를 검사한다(장별 동시 호출은 analyzeTimetable-parallel.test.ts).
+  deps.taskModel = (name) => (name === "ANALYZE_TIMETABLE_PARALLEL" ? "off" : undefined);
   const bytes = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
   deps.readImage = async () => ({ contentType: "image/jpeg", size: bytes.length, bytes });
   return deps;

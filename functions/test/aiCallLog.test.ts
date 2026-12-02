@@ -24,6 +24,7 @@ describe("ai_call 로그 보강", () => {
   it("analyzeTimetable: 단계별 시간·이미지 바이트·생각 토큰·종료 사유·thinking·해상도를 남긴다", async () => {
     const info = vi.spyOn(logger, "info").mockImplementation(() => undefined);
     const deps = makeDeps({ mode: "live" });
+    deps.taskModel = (name) => (name === "ANALYZE_TIMETABLE_PARALLEL" ? "off" : undefined);
     const images: Record<string, Buffer> = { [path(0)]: jpeg(100), [path(1)]: jpeg(301) };
     deps.readImage = async (p) => ({ contentType: "image/jpeg", size: images[p].length, bytes: images[p] });
     let t = 1_000;

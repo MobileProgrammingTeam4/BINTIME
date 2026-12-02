@@ -100,8 +100,23 @@ export interface AiTask<I, O> {
    * 돌려준 값도 output 스키마·verify 를 통과해야 한다.
    */
   fromCache?: (input: I, ctx: AiContext, deps: AiDeps) => Promise<O | null>;
+  /**
+   * 요청을 여러 개로 나눠 동시에 보낸다(analyzeTimetable 은 이미지 한 장당 요청 하나). requests 가 2개 이상을 돌려줄 때만
+   * 나누고, null 이나 1개 이하면 buildRequest 로 지금처럼 한 번 호출한다. 하루 호출량은 나눠도 1회만 차감한다.
+   */
+  parallel?: ParallelSplit<I, O>;
   /** live Gemini 결과가 검증을 통과한 뒤 저장한다. 실패해도 응답은 그대로 돌려준다(로그만 남김). */
   saveCache?: (output: O, input: I, ctx: AiContext, deps: AiDeps) => Promise<void>;
+}
+
+/** AiTask.parallel: 나누는 함수와 합치는 함수. */
+export interface ParallelSplit<I, O> {
+  /** 나눈 요청들. 나누지 않으면 null. 이미지는 authorize 에서 읽은 것을 다시 쓴다. */
+  requests: (input: I, ctx: AiContext, deps: AiDeps) => Promise<ModelRequest[] | null>;
+  /** index 번째 요청의 응답(JSON)을 검사해 그 부분의 결과로 바꾼다. 틀리면 AiError(AI_INVALID_OUTPUT, transient)를 던진다(그 호출만 재시도). */
+  part: (raw: unknown, index: number, input: I) => O;
+  /** 부분 결과(실패한 부분은 undefined, 요청 순서)를 합친다. 결과는 normalizeOutput·output 스키마·verify 를 거친다. */
+  merge: (parts: Array<O | undefined>, input: I) => unknown;
 }
 
 /** 작업별 Gemini 설정. 모델 ID 는 코드에 두지 않고 서버 설정(환경 변수)으로 지정한다(AGENTS §6). */

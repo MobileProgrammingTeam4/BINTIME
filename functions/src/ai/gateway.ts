@@ -2,7 +2,7 @@ import { logger } from "firebase-functions";
 import { z } from "zod";
 import { MAX_ATTEMPTS, MIN_RETRY_BUDGET_RATIO, RETRY_DELAY_MS, seoulDateKey } from "./config";
 import { AiError, describeError } from "./errors";
-import type { GeminiMediaResolution, GeminiThinkingLevel, ModelUsage } from "./gemini";
+import type { GeminiMediaResolution, GeminiThinkingLevel, ModelCall, ModelClient, ModelUsage } from "./gemini";
 import type { AiContext, AiDeps, AiResponse, AiTask, GeminiSchemaMode } from "./types";
 
 /**
@@ -107,6 +107,8 @@ export async function runAiTask<I, O>(
       imageBytes: stats.imageBytes,
       thinkingLevel: stats.thinkingLevel,
       mediaResolution: stats.mediaResolution,
+      parallelCalls: stats.parallelCalls,
+      parallelFailed: stats.parallelFailed,
     });
   }
 }
@@ -158,23 +160,31 @@ function checkOutput<I, O>(task: AiTask<I, O>, candidate: unknown, input: I, dep
   return task.verify ? task.verify(parsed.data, input, deps) : parsed.data;
 }
 
-interface CallStats {
+/** 요청 하나(재시도 포함)의 기록 */
+interface AttemptStats {
   attempts: number;
   usage?: ModelUsage;
   /** 일시적 오류였지만 다시 시도하지 않은 이유. budget: 남은 시간이 제한 시간의 절반보다 적었다. */
   retrySkipped?: "budget";
+  /** 마지막 Gemini 시도 시간 */
+  geminiCallMs?: number;
+  finishReason?: string;
+}
+
+interface CallStats extends AttemptStats {
   /** authorize 단계 시간(analyzeTimetable 은 Storage 읽기) */
   storageReadMs?: number;
   /** 하루 호출량 차감 시간 */
   quotaMs?: number;
-  /** 마지막 Gemini 시도 시간 */
-  geminiCallMs?: number;
   /** 요청에 실은 인라인 이미지의 원본 바이트 합(base64 길이로 계산). 이미지가 없으면 없음 */
   imageBytes?: number;
-  finishReason?: string;
   /** 실제로 보낸 값 */
   thinkingLevel?: GeminiThinkingLevel;
   mediaResolution?: GeminiMediaResolution;
+  /** 나눠 보낸 요청 수(AiTask.parallel). 나누지 않았으면 없음 */
+  parallelCalls?: number;
+  /** 나눠 보낸 요청 중 끝내 실패한 수 */
+  parallelFailed?: number;
 }
 
 /** contents 안 inlineData(base64) 의 원본 바이트 합. 이미지가 없으면 undefined. 내용은 보지 않고 길이만 쓴다. */
@@ -196,31 +206,113 @@ export function inlineImageBytes(contents: unknown): number | undefined {
   return found ? total : undefined;
 }
 
+/** timeoutMs 를 뺀 Gemini 호출 내용. 시도마다 남은 시간으로 timeoutMs 를 붙인다. */
+type BaseCall = Omit<ModelCall, "timeoutMs">;
+
 async function callModel<I, O>(task: AiTask<I, O>, input: I, ctx: AiContext, deps: AiDeps, stats: CallStats): Promise<O> {
   if (!task.buildRequest) throw new AiError("AI_NOT_IMPLEMENTED", `${task.name} has no live prompt yet`);
   const model = modelFor(task, deps);
   if (!model) throw new AiError("AI_UNAVAILABLE", "GEMINI_MODEL is not set");
   const { mediaResolution, thinkingLevel } = geminiOptionsFor(task, deps);
-
-  const request = await task.buildRequest(input, ctx, deps);
-  stats.imageBytes = inlineImageBytes(request.contents);
   stats.thinkingLevel = thinkingLevel;
   stats.mediaResolution = mediaResolution;
+
+  // 나눌 수 있는 작업(analyzeTimetable 여러 장)은 요청을 나눠 동시에 보낸다. 요청이 1개 이하면 지금처럼 한 번 호출.
+  const split = task.parallel ? await task.parallel.requests(input, ctx, deps) : null;
+  const request = split && split.length >= 2 ? undefined : await task.buildRequest(input, ctx, deps);
   const client = deps.modelClient();
   const jsonSchema = toGeminiSchema(task.output, task.geminiSchema);
+  const options = { model, mediaResolution, thinkingLevel, jsonSchema };
 
   // task.timeoutMs 는 재시도까지 포함한 전체 시간이다(#48). 두 번째 시도는 남은 시간만 쓴다.
   const clock = deps.clockMs ?? Date.now;
   const deadline = clock() + task.timeoutMs;
+  if (!request) return callParallel(task, input, deps, client, split!.map((r) => ({ ...r, ...options })), deadline, stats);
+
+  stats.imageBytes = inlineImageBytes(request.contents);
+  return callWithRetry(task, deps, client, { ...request, ...options }, deadline, task.timeoutMs, stats, (json) =>
+    checkOutput(task, task.normalizeOutput ? task.normalizeOutput(json, input) : json, input, deps));
+}
+
+/**
+ * 나눈 요청을 모두 동시에 보낸다(Promise.allSettled). 모든 호출이 같은 마감(deadline)을 쓰고, 재시도 규칙은 호출마다 따로 적용한다.
+ * 일부만 실패하면 성공한 결과를 합치고(task.parallel.merge), 모두 실패하면 시간 초과가 하나라도 있으면 그 AI_TIMEOUT, 아니면 마지막 오류.
+ * 하루 호출량은 runAiTask 가 이미 한 번 차감했다(호출 수만큼 차감하지 않는다).
+ */
+async function callParallel<I, O>(
+  task: AiTask<I, O>,
+  input: I,
+  deps: AiDeps,
+  client: ModelClient,
+  calls: BaseCall[],
+  deadline: number,
+  stats: CallStats,
+): Promise<O> {
+  const parallel = task.parallel!;
+  const clock = deps.clockMs ?? Date.now;
+  const bytes = calls.map((call) => inlineImageBytes(call.contents)).filter((n): n is number => n !== undefined);
+  stats.imageBytes = bytes.length ? bytes.reduce((a, b) => a + b, 0) : undefined;
+  const perCall: AttemptStats[] = calls.map(() => ({ attempts: 0 }));
+  const settled = await Promise.allSettled(
+    calls.map((call, i) =>
+      callWithRetry(task, deps, client, call, deadline, Math.max(1, deadline - clock()), perCall[i], (json) =>
+        parallel.part(json, i, input))),
+  );
+  summarize(perCall, stats);
+  stats.parallelCalls = calls.length;
+  const errors = settled.flatMap((s) => (s.status === "rejected" ? [toAiError(s.reason)] : []));
+  stats.parallelFailed = errors.length;
+  if (errors.length === calls.length) {
+    throw errors.find((e) => e.reason === "AI_TIMEOUT") ?? errors[errors.length - 1];
+  }
+  const parts = settled.map((s) => (s.status === "fulfilled" ? s.value : undefined));
+  const merged = parallel.merge(parts, input);
+  return checkOutput(task, task.normalizeOutput ? task.normalizeOutput(merged, input) : merged, input, deps);
+}
+
+/** 호출별 기록을 ai_call 로그 하나로 모은다. 토큰은 합계, 시간·시도는 가장 큰 값. */
+function summarize(perCall: AttemptStats[], stats: CallStats): void {
+  const sum = (key: keyof ModelUsage) => {
+    const values = perCall.map((s) => s.usage?.[key]).filter((n): n is number => n !== undefined);
+    return values.length ? values.reduce((a, b) => a + b, 0) : undefined;
+  };
+  stats.attempts = Math.max(0, ...perCall.map((s) => s.attempts));
+  const times = perCall.map((s) => s.geminiCallMs).filter((n): n is number => n !== undefined);
+  stats.geminiCallMs = times.length ? Math.max(...times) : undefined;
+  stats.usage = { promptTokens: sum("promptTokens"), outputTokens: sum("outputTokens"), totalTokens: sum("totalTokens"), thoughtsTokens: sum("thoughtsTokens") };
+  const reasons = [...new Set(perCall.map((s) => s.finishReason).filter((r): r is string => !!r))];
+  stats.finishReason = reasons.length ? reasons.join(",") : undefined;
+  if (perCall.some((s) => s.retrySkipped)) stats.retrySkipped = "budget";
+}
+
+function toAiError(error: unknown): AiError {
+  return error instanceof AiError ? error : new AiError("INTERNAL", String(error));
+}
+
+/**
+ * 요청 하나를 보내고 일시적 오류면 한 번 다시 보낸다(남은 시간이 제한 시간의 절반 이상일 때만).
+ * parse 는 응답 JSON 을 결과로 바꾸고, 틀리면 AiError 를 던진다(transient 면 재시도).
+ */
+async function callWithRetry<I, O, R>(
+  task: AiTask<I, O>,
+  deps: AiDeps,
+  client: ModelClient,
+  call: BaseCall,
+  deadline: number,
+  firstTimeoutMs: number,
+  stats: AttemptStats,
+  parse: (json: unknown) => R,
+): Promise<R> {
+  const clock = deps.clockMs ?? Date.now;
   let lastError: AiError = new AiError("AI_UNAVAILABLE");
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     stats.attempts = attempt;
-    const timeoutMs = attempt === 1 ? task.timeoutMs : Math.max(1, deadline - clock());
+    const timeoutMs = attempt === 1 ? firstTimeoutMs : Math.max(1, deadline - clock());
     const attemptStartedAt = clock();
     try {
       let result;
       try {
-        result = await client.generate({ ...request, model, mediaResolution, thinkingLevel, jsonSchema, timeoutMs });
+        result = await client.generate({ ...call, timeoutMs });
       } finally {
         stats.geminiCallMs = clock() - attemptStartedAt;
       }
@@ -232,9 +324,9 @@ async function callModel<I, O>(task: AiTask<I, O>, input: I, ctx: AiContext, dep
       } catch {
         throw new AiError("AI_INVALID_OUTPUT", "not json", { transient: true });
       }
-      return checkOutput(task, task.normalizeOutput ? task.normalizeOutput(json, input) : json, input, deps);
+      return parse(json);
     } catch (error) {
-      lastError = error instanceof AiError ? error : new AiError("INTERNAL", String(error));
+      lastError = toAiError(error);
       // 시간 초과(우리 타이머·Google 마감 504)는 transient 가 아니라 재시도하지 않는다.
       if (!lastError.transient || attempt === MAX_ATTEMPTS) break;
       // 기다린 뒤 남을 시간이 제한 시간의 절반보다 적으면 다시 보내도 시간 초과로 끝나기 쉬우므로 첫 오류를 그대로 돌려준다.
