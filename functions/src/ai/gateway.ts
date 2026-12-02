@@ -2,7 +2,7 @@ import { logger } from "firebase-functions";
 import { z } from "zod";
 import { MAX_ATTEMPTS, MIN_RETRY_BUDGET_RATIO, RETRY_DELAY_MS, seoulDateKey } from "./config";
 import { AiError, describeError } from "./errors";
-import type { ModelUsage } from "./gemini";
+import type { GeminiMediaResolution, GeminiThinkingLevel, ModelUsage } from "./gemini";
 import type { AiContext, AiDeps, AiResponse, AiTask, GeminiSchemaMode } from "./types";
 
 /**
@@ -24,7 +24,12 @@ export async function runAiTask<I, O>(
   const stats: CallStats = { attempts: 0 };
   try {
     const input = parseInput(task, rawInput);
-    if (task.authorize) await task.authorize(input, ctx, deps);
+    if (task.authorize) {
+      // analyzeTimetable 은 authorize 에서 Storage 이미지를 읽는다(storageReadMs).
+      const authorizeStartedAt = Date.now();
+      await task.authorize(input, ctx, deps);
+      stats.storageReadMs = Date.now() - authorizeStartedAt;
+    }
 
     // 저장된 결과는 호출량을 쓰지 않는다(BT-042). Mock 은 저장하지 않는다.
     if (deps.mode === "live" && task.fromCache) {
@@ -37,6 +42,7 @@ export async function runAiTask<I, O>(
     }
 
     const now = deps.now();
+    const quotaStartedAt = Date.now();
     const usage = await deps.usage.consume(
       ctx.uid,
       task.name,
@@ -44,6 +50,7 @@ export async function runAiTask<I, O>(
       seoulDateKey(now),
       now.getTime(),
     );
+    stats.quotaMs = Date.now() - quotaStartedAt;
     if (usage === "DAILY_LIMIT") throw new AiError("QUOTA_EXCEEDED");
     // 연속 클릭·동시 요청. 잠시 후 다시 시도하면 되므로 retryable(AI_RATE_LIMITED 기본값)로 둔다.
     if (usage === "TOO_SOON") throw new AiError("AI_RATE_LIMITED", "min interval");
@@ -92,6 +99,14 @@ export async function runAiTask<I, O>(
       promptTokens: stats.usage?.promptTokens,
       outputTokens: stats.usage?.outputTokens,
       totalTokens: stats.usage?.totalTokens,
+      thoughtsTokenCount: stats.usage?.thoughtsTokens,
+      finishReason: stats.finishReason,
+      storageReadMs: stats.storageReadMs,
+      quotaMs: stats.quotaMs,
+      geminiCallMs: stats.geminiCallMs,
+      imageBytes: stats.imageBytes,
+      thinkingLevel: stats.thinkingLevel,
+      mediaResolution: stats.mediaResolution,
     });
   }
 }
@@ -124,6 +139,37 @@ interface CallStats {
   usage?: ModelUsage;
   /** 일시적 오류였지만 다시 시도하지 않은 이유. budget: 남은 시간이 제한 시간의 절반보다 적었다. */
   retrySkipped?: "budget";
+  /** authorize 단계 시간(analyzeTimetable 은 Storage 읽기) */
+  storageReadMs?: number;
+  /** 하루 호출량 차감 시간 */
+  quotaMs?: number;
+  /** 마지막 Gemini 시도 시간 */
+  geminiCallMs?: number;
+  /** 요청에 실은 인라인 이미지의 원본 바이트 합(base64 길이로 계산). 이미지가 없으면 없음 */
+  imageBytes?: number;
+  finishReason?: string;
+  /** 실제로 보낸 값 */
+  thinkingLevel?: GeminiThinkingLevel;
+  mediaResolution?: GeminiMediaResolution;
+}
+
+/** contents 안 inlineData(base64) 의 원본 바이트 합. 이미지가 없으면 undefined. 내용은 보지 않고 길이만 쓴다. */
+export function inlineImageBytes(contents: unknown): number | undefined {
+  let total = 0;
+  let found = false;
+  const list = Array.isArray(contents) ? contents : [contents];
+  for (const content of list) {
+    const parts = (content as { parts?: unknown } | null)?.parts;
+    if (!Array.isArray(parts)) continue;
+    for (const part of parts) {
+      const data = (part as { inlineData?: { data?: unknown } } | null)?.inlineData?.data;
+      if (typeof data !== "string") continue;
+      found = true;
+      const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+      total += Math.floor((data.length * 3) / 4) - padding;
+    }
+  }
+  return found ? total : undefined;
 }
 
 async function callModel<I, O>(task: AiTask<I, O>, input: I, ctx: AiContext, deps: AiDeps, stats: CallStats): Promise<O> {
@@ -133,6 +179,9 @@ async function callModel<I, O>(task: AiTask<I, O>, input: I, ctx: AiContext, dep
   const { mediaResolution, thinkingLevel } = task.geminiOptions ?? {};
 
   const request = await task.buildRequest(input, ctx, deps);
+  stats.imageBytes = inlineImageBytes(request.contents);
+  stats.thinkingLevel = thinkingLevel;
+  stats.mediaResolution = mediaResolution;
   const client = deps.modelClient();
   const jsonSchema = toGeminiSchema(task.output, task.geminiSchema);
 
@@ -143,9 +192,16 @@ async function callModel<I, O>(task: AiTask<I, O>, input: I, ctx: AiContext, dep
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     stats.attempts = attempt;
     const timeoutMs = attempt === 1 ? task.timeoutMs : Math.max(1, deadline - clock());
+    const attemptStartedAt = clock();
     try {
-      const result = await client.generate({ ...request, model, mediaResolution, thinkingLevel, jsonSchema, timeoutMs });
+      let result;
+      try {
+        result = await client.generate({ ...request, model, mediaResolution, thinkingLevel, jsonSchema, timeoutMs });
+      } finally {
+        stats.geminiCallMs = clock() - attemptStartedAt;
+      }
       stats.usage = result.usage;
+      stats.finishReason = result.finishReason;
       let json: unknown;
       try {
         json = JSON.parse(result.text ?? "");

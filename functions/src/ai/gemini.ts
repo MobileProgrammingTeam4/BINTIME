@@ -29,12 +29,16 @@ export interface ModelUsage {
   promptTokens?: number;
   outputTokens?: number;
   totalTokens?: number;
+  /** 생각(thinking) 토큰 수(usageMetadata.thoughtsTokenCount). 로그용. */
+  thoughtsTokens?: number;
 }
 
 export interface ModelResult {
   text: string | undefined;
   usage?: ModelUsage;
   modelVersion?: string;
+  /** candidates[0].finishReason. 로그용(응답이 잘렸는지 등). */
+  finishReason?: string;
 }
 
 /** 테스트에서 가짜 구현으로 바꿀 수 있도록 Gemini SDK 를 감싼다. */
@@ -64,10 +68,12 @@ export class GenAiModelClient implements ModelClient {
       return {
         text: response.text,
         modelVersion: response.modelVersion,
+        finishReason,
         usage: {
           promptTokens: response.usageMetadata?.promptTokenCount,
           outputTokens: response.usageMetadata?.candidatesTokenCount,
           totalTokens: response.usageMetadata?.totalTokenCount,
+          thoughtsTokens: response.usageMetadata?.thoughtsTokenCount,
         },
       };
     } catch (error) {
