@@ -143,6 +143,8 @@ public class TimetableUploadActivity extends AppCompatActivity {
         progress.setVisibility(screen.upload.isBusy() || screen.recognizing ? View.VISIBLE : View.GONE);
         progress.setIndeterminate(!uploading);
         if (uploading) progress.setProgress(screen.upload.progressPercent);
+        findViewById(R.id.timetable_upload_wait_hint).setVisibility(
+                screen.recognizing ? View.VISIBLE : View.GONE);
 
         LinearLayout previews = findViewById(R.id.timetable_previews);
         for (int i = 0; i < previews.getChildCount(); i++) {
