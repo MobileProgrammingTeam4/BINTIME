@@ -317,7 +317,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_DA
       }
       expect(await exists("notificationDevices/d-other")).toBe(true);
       for (const id of ["p-pending", "p-sending"]) {
-        expect((await db.doc(`notificationPushJobs/${id}`).get()).data(), id).toMatchObject({ status: "SKIPPED", nextAttemptAt: null });
+        expect((await db.doc(`notificationPushJobs/${id}`).get()).data(), id).toMatchObject({ status: "SKIPPED", nextAttemptAt: null, terminalAt: Timestamp.fromMillis(NOW) });
       }
       expect((await db.doc("notificationPushJobs/p-sent").get()).get("status")).toBe("SENT");
       expect((await db.doc("notificationPushJobs/p-other").get()).get("status")).toBe("PENDING");
