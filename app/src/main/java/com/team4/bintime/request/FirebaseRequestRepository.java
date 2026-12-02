@@ -183,6 +183,7 @@ final class FirebaseRequestRepository implements RequestRepository {
                 if ("CANDIDATE_CHANGED".equals(reason)) return "매칭 시간이 바뀌었어요. 다시 검색해주세요.";
                 if ("NOT_SENDER".equals(reason)) return "내가 보낸 요청만 취소할 수 있어요.";
                 if ("REQUEST_NOT_PENDING".equals(reason)) return "이미 처리된 요청이에요. 목록을 확인해주세요.";
+                if ("REQUEST_RETIRED".equals(reason)) return "보관 기간이 지난 요청이에요. 다시 검색해 새로 신청해주세요.";
                 if ("INVALID_CANDIDATE".equals(reason)) return "요청 조건이 바뀌었어요. 다시 검색해주세요.";
                 if ("MATCH_CONFLICT".equals(reason)) return "이미 확정된 매칭과 시간이 겹쳐요.";
                 if ("SENT_LIMIT".equals(reason)) return "보낸 요청은 최대 3개까지 대기할 수 있어요.";

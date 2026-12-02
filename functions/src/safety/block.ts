@@ -70,9 +70,9 @@ export class BlockService {
         catch { expired = true; } // 시간 정보가 깨진 요청은 차단 전체를 막지 않고 만료로 끝낸다
 
         tx.update(doc.ref, expired
-          ? { status: "CANCELED", terminalReason: "EXPIRED", updatedAt: at }
-          : mine ? { status: "CANCELED", terminalReason: "MANUAL_CANCEL", updatedAt: at }
-            : { status: "REJECTED", terminalReason: "RECIPIENT_REJECTED", updatedAt: at });
+          ? { status: "CANCELED", terminalReason: "EXPIRED", updatedAt: at, terminalAt: at }
+          : mine ? { status: "CANCELED", terminalReason: "MANUAL_CANCEL", updatedAt: at, terminalAt: at }
+            : { status: "REJECTED", terminalReason: "RECIPIENT_REJECTED", updatedAt: at, terminalAt: at });
       };
       sent.docs.forEach(doc => close(doc, true));
       received.docs.forEach(doc => close(doc, false));
