@@ -108,7 +108,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("#178 신고 처리·보�
         db.doc(`reports/${id(12)}`).set(resolved("RESOLVED", RESOLVED_AT + 1)),      // 1ms 모자람 → 보존
         db.doc(`reports/${id(13)}`).set(report("SUBMITTED")),                        // 처리 전 → 보존
         db.doc(`reports/${id(14)}`).set(report("RESOLVED")),                         // 완료 시각 없음 → 보존
-        db.doc("accountDeletions/done-old").set(deletion("DONE", RESOLVED_AT)),      // 대상
+        db.doc("accountDeletions/done-old").set(deletion("DONE", RESOLVED_AT)),      // 1년 지났지만 탈퇴 표시라 보류
         db.doc("accountDeletions/done-new").set(deletion("DONE", RESOLVED_AT + 1)),  // 보존
         db.doc("accountDeletions/running").set(deletion("RUNNING")),                 // 보존
         db.doc("accountDeletions/failed").set(deletion("FAILED")),                   // 보존
@@ -123,22 +123,22 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("#178 신고 처리·보�
       expect(page.done).toBe(true);
       expect(page.counts).toEqual({
         "report:WOULD_DELETE": 2, "report:NOT_DUE": 1, "report:UNRESOLVED": 1, "report:INVALID_TIME": 1,
-        "deletion:WOULD_DELETE": 1, "deletion:NOT_DUE": 1, "deletion:NOT_DONE": 2,
+        "deletion:HOLD_DEPENDENTS": 1, "deletion:NOT_DUE": 1, "deletion:NOT_DONE": 2,
       });
       expect((await db.doc(`reports/${id(10)}`).get()).updateTime?.isEqual(before!)).toBe(true);
       expect(await exists("accountDeletions/done-old")).toBe(true);
     });
 
-    it("delete 모드는 1년이 지난 완료 기록만 지우고 나머지는 남긴다. 다시 돌려도 결과가 같다", async () => {
+    it("delete 모드는 1년이 지난 처리 완료 신고만 지우고, 탈퇴 처리 기록은 지우지 않는다. 다시 돌려도 결과가 같다", async () => {
       await seed();
       const first = await run("delete");
       expect(first.counts["report:DELETED"]).toBe(2);
-      expect(first.counts["deletion:DELETED"]).toBe(1);
+      expect(first.counts["deletion:DELETED"] ?? 0).toBe(0);
+      expect(first.counts["deletion:HOLD_DEPENDENTS"]).toBe(1);
       expect(await exists(`reports/${id(10)}`)).toBe(false);
       expect(await exists(`reports/${id(11)}`)).toBe(false);
       for (const kept of [`reports/${id(12)}`, `reports/${id(13)}`, `reports/${id(14)}`, "accountDeletions/done-new",
-        "accountDeletions/running", "accountDeletions/failed"]) expect(await exists(kept), kept).toBe(true);
-      expect(await exists("accountDeletions/done-old")).toBe(false);
+        "accountDeletions/running", "accountDeletions/failed", "accountDeletions/done-old"]) expect(await exists(kept), kept).toBe(true);
       const second = await run("delete");
       expect(second.counts["report:DELETED"] ?? 0).toBe(0);
       expect(second.counts["deletion:DELETED"] ?? 0).toBe(0);

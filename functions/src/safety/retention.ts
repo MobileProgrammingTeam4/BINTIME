@@ -5,7 +5,10 @@ import { REPORT_FINAL_STATUSES } from "./reportResolution";
  * B · #178 신고·탈퇴 처리 기록 보관 정리 (docs/BT-051.md·docs/BT-045.md 「보관 정리」).
  *
  * - reports: RESOLVED·DISMISSED 이고 resolvedAt 에서 1년이 지나면 삭제. SUBMITTED(처리 전)는 기간과 상관없이 보존.
- * - accountDeletions: status DONE 이고 finishedAt 에서 1년이 지나면 삭제. RUNNING·FAILED 는 탈퇴 이어하기용이라 보존.
+ * - accountDeletions: 판정만 하고 **지우지 않는다(HOLD_DEPENDENTS)**. #180 리뷰(D·E): 이 문서는 탈퇴 처리 기록이면서
+ *   후기(reviews/review.ts 의 PARTNER_DELETED)·채팅 연결(chat/link.ts 의 assertNoDeletion)의 "탈퇴한 사람" 표시로도 쓰인다.
+ *   지우면 끝난 매칭에서 탈퇴한 상대에게 후기를 다시 쓸 수 있게 된다. 그 경로들이 users/{uid} 부재 등 다른 탈퇴 표시도
+ *   보도록 고친 뒤(후속) DONE + finishedAt 1년 정리를 켠다. 판정 함수(safetyRetentionDecision "deletion")는 그때 쓴다.
  * - 모드: 기본 log(읽기만, 쓰기·삭제 없음). delete·off 는 값을 정확히 줄 때만. 잘못된 값은 log 로 본다(#177 과 같은 규칙).
  * - 배포되는 Function·Scheduler 에 연결하지 않았다. 운영 활성화는 SM 승인 후 별도 작업이다.
  * - 판정에 쓴 문서 내용(사유·직접 입력·UID)은 결과에 담지 않는다. 결과는 개수만 돌려준다.
@@ -92,6 +95,8 @@ export class SafetyRetentionService {
       if (!doc.exists) return "MISSING";
       const decision = safetyRetentionDecision(kind, doc.data()!, this.now());
       if (decision !== "DUE") return decision;
+      // 탈퇴 표시로 쓰는 곳이 있어 기간이 지나도 지우지 않는다(모드와 상관없음, 위 설명).
+      if (kind === "deletion") return "HOLD_DEPENDENTS";
       if (this.mode !== "delete") return "WOULD_DELETE";
       tx.delete(ref);
       return "DELETED";
