@@ -118,6 +118,7 @@ firestore.indexes.json
 database.rules.json
 storage.rules
 firebase.json
+hosting/.well-known/assetlinks.json   # #86 이메일 링크 App Links, docs/APP-LINKS-86.md
 ```
 
 - Java 클래스 `PascalCase`, 필드/메서드 `camelCase`, 상수 `UPPER_SNAKE_CASE`, XML 리소스 `snake_case`.
