@@ -161,7 +161,7 @@ public class TimetableUploadActivity extends AppCompatActivity {
         errors.setText(message);
         errors.setVisibility(message != null ? View.VISIBLE : View.GONE);
         findViewById(R.id.timetable_upload_manual).setVisibility(
-                RecognitionMessages.offersManualInput(screen.recognitionFailure) ? View.VISIBLE : View.GONE);
+                RecognitionMessages.showsManualInput(screen) ? View.VISIBLE : View.GONE);
 
         openRecognitionIfReady();
     }
