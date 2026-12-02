@@ -30,6 +30,7 @@ import com.team4.bintime.auth.AuthRepositories;
 import com.team4.bintime.common.ChipViews;
 import com.team4.bintime.common.ConfirmDialog;
 import com.team4.bintime.common.NetworkStatus;
+import com.team4.bintime.signup.SignupProfileFirst;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -51,6 +52,12 @@ public class ProfileSetupActivity extends AppCompatActivity {
     public static final String EXTRA_USER_EMAIL = "userEmail";
     public static final int MODE_CREATE = 0;
     public static final int MODE_EDIT = 1;
+    /**
+     * 가입 중 시간표 분석을 기다리는 동안 미리 입력(docs/timetable-improvement.md 「가입 중 프로필 먼저 입력」).
+     * 화면·검증은 MODE_CREATE 와 같고, 제출하면 저장하지 않고 입력을 {@link SignupProfileFirst} 보관소에 둔 뒤
+     * RESULT_OK 로 닫는다. 저장은 시간표 저장이 끝난 뒤 시간표 방식 선택 화면이 한다. EXTRA_USER_EMAIL(가입 이메일)이 필요하다.
+     */
+    public static final int MODE_CREATE_DEFERRED = 2;
 
     private static final String STATE_MODE = "profileMode";
     private static final String STATE_PROFILE = "userProfile";
@@ -226,7 +233,8 @@ public class ProfileSetupActivity extends AppCompatActivity {
                     .setTextColor(ContextCompat.getColor(this, R.color.form_text_disabled));
         } else {
             tvPhotoLabel.setText(R.string.profile_add_photo);
-            btnSubmit.setText(R.string.profile_start_button);
+            btnSubmit.setText(mode == MODE_CREATE_DEFERRED
+                    ? R.string.profile_deferred_button : R.string.profile_start_button);
             spinnerGender.setEnabled(true);
         }
     }
@@ -480,7 +488,7 @@ public class ProfileSetupActivity extends AppCompatActivity {
 
         // 닉네임·학과는 항상 필수. 자기소개·관심 태그는 신규 가입에서만 필수다(#164 SM 결정).
         // 수정에서는 소개·태그가 빈 기존 계정도 다른 항목만 바꿔 저장할 수 있게 소개 길이만 본다.
-        boolean signup = mode == MODE_CREATE;
+        boolean signup = mode == MODE_CREATE || mode == MODE_CREATE_DEFERRED;
         ProfileValidator.Error nicknameError = ProfileValidator.validateNickname(nickname);
         ProfileValidator.Error departmentError = ProfileValidator.validateDepartment(department);
         String bio = etBio.getText().toString();
@@ -497,6 +505,12 @@ public class ProfileSetupActivity extends AppCompatActivity {
             else if (departmentError == null && tagsError != null)
                 tvTagsError.post(() -> ((android.widget.ScrollView) findViewById(R.id.scrollViewContent)).fullScroll(View.FOCUS_DOWN));
             Toast.makeText(this, R.string.profile_error_check_required, Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        // 미리 입력: 저장·사진 업로드 없이 입력만 보관하고 닫는다(네트워크 불필요). 저장은 시간표 저장 뒤에 한다.
+        if (mode == MODE_CREATE_DEFERRED) {
+            keepForLaterAndFinish(nickname, department, bio);
             return;
         }
 
@@ -523,6 +537,23 @@ public class ProfileSetupActivity extends AppCompatActivity {
                 selectedPhotoUri, getString(R.string.profile_photo_load_failed));
     }
 
+    /** MODE_CREATE_DEFERRED 제출: 검증을 통과한 입력을 메모리 보관소에 두고 RESULT_OK 로 닫는다. */
+    private void keepForLaterAndFinish(String nickname, String department, String bio) {
+        String signupEmail = getIntent().getStringExtra(EXTRA_USER_EMAIL);
+        boolean kept = SignupProfileFirst.store().put(new SignupProfileFirst.Draft(signupEmail, nickname, department,
+                spinnerGrade.getSelectedItem().toString(), spinnerGender.getSelectedItem().toString(), bio.trim(),
+                new ArrayList<>(selectedTags), selectedPhotoUri == null ? null : selectedPhotoUri.toString()));
+        if (!kept) {
+            // 가입 이메일이 없으면 보관할 수 없다. 시간표 저장 뒤 지금처럼 프로필 화면이 다시 열린다.
+            setResult(RESULT_CANCELED);
+            finish();
+            return;
+        }
+        Toast.makeText(this, R.string.profile_deferred_kept, Toast.LENGTH_SHORT).show();
+        setResult(RESULT_OK);
+        finish();
+    }
+
     /** ViewModel 이 전달한 저장 결과. 회전 중에 끝난 결과도 새 Activity 가 한 번만 받는다. */
     private void onSaveResult(ProfileSaveViewModel.Result result) {
         if (result == null || !result.consume()) return;
@@ -536,6 +567,8 @@ public class ProfileSetupActivity extends AppCompatActivity {
         profile = result.saved;
         selectedPhotoUri = null;
         if (mode == MODE_CREATE) {
+            // 가입 중 미리 입력한 프로필이 남아 있으면 이제 필요 없다.
+            SignupProfileFirst.store().clear();
             Toast.makeText(this, "프로필이 생성되었습니다!", Toast.LENGTH_SHORT).show();
             // 온보딩·인증 화면으로 뒤로 돌아가지 않도록 태스크를 새로 시작한다.
             Intent intent = new Intent(this, MainActivity.class);

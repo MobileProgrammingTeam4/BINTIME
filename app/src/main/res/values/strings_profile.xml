@@ -46,6 +46,8 @@
     <string name="profile_saving_wait">프로필을 저장하고 있어요. 잠시만 기다려 주세요</string>
 
     <string name="profile_start_button">시작하기</string>
+    <string name="profile_deferred_button">입력 완료 (시간표 등록 후 저장돼요)</string>
+    <string name="profile_deferred_kept">시간표 등록이 끝나면 프로필이 함께 저장돼요</string>
     <string name="profile_save_button">변경하기</string>
 
     <!-- 수정 취소 다이얼로그 모달 -->
