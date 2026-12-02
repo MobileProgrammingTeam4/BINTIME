@@ -23,6 +23,8 @@ final class FirebaseRequestRepository implements RequestRepository {
     private final String uid;
     private final FirebaseFunctions functions = FirebaseFunctions.getInstance("asia-northeast3");
     private final RequestItemCache items = new RequestItemCache();
+    private final List<ConfirmedMatchWindow> confirmed = new ArrayList<>();
+    @Override public List<ConfirmedMatchWindow> activeMatches() { return new ArrayList<>(confirmed); }
     private final Set<String> submitting = new HashSet<>();
     private final List<Runnable> listeners = new ArrayList<>();
     private final Set<String> updating = new HashSet<>();
@@ -122,11 +124,24 @@ final class FirebaseRequestRepository implements RequestRepository {
         Map<String, Object> input = new HashMap<>();
         input.put("candidateId", draft.candidateId);
         input.put("clientRequestId", draft.clientRequestId);
+        if (draft.meetingDate != null) {
+            Map<String, Object> expected = new HashMap<>();
+            expected.put("meetingDate", draft.meetingDate); expected.put("startMinute", draft.startMinute); expected.put("endMinute", draft.endMinute);
+            input.put("expectedTime", expected);
+        }
         functions.getHttpsCallable("createMatchRequest").call(input).addOnCompleteListener(task -> {
             submitting.remove(draft.toUid);
             if (!signedIn()) { items.clear(); changed(); callback.onError("다시 로그인해주세요."); return; }
             if (!task.isSuccessful()) {
-                changed(); callback.onError(errorMessage(task.getException())); return;
+                changed();
+                if (task.getException() instanceof FirebaseFunctionsException) {
+                    Object details = ((FirebaseFunctionsException) task.getException()).getDetails();
+                    Object reason = details instanceof Map ? ((Map<?, ?>) details).get("reason") : null;
+                    if ("CANDIDATE_CHANGED".equals(reason) || "INVALID_CANDIDATE".equals(reason)) {
+                        callback.onSearchChanged(errorMessage(task.getException())); return;
+                    }
+                }
+                callback.onError(errorMessage(task.getException())); return;
             }
             try {
                 Object data = task.getResult().getData();
@@ -165,6 +180,7 @@ final class FirebaseRequestRepository implements RequestRepository {
                 if ("SEARCH_NOT_CONNECTED".equals(reason)) return "실제 매칭 검색 연결 후 요청할 수 있어요.";
                 if ("DUPLICATE_PENDING".equals(reason)) return "이미 보낸 요청이 있어요. 보낸 요청에서 확인해주세요.";
                 if ("CANDIDATE_EXPIRED".equals(reason)) return "공강 정보가 바뀌었어요. 다시 검색해주세요.";
+                if ("CANDIDATE_CHANGED".equals(reason)) return "매칭 시간이 바뀌었어요. 다시 검색해주세요.";
                 if ("NOT_SENDER".equals(reason)) return "내가 보낸 요청만 취소할 수 있어요.";
                 if ("REQUEST_NOT_PENDING".equals(reason)) return "이미 처리된 요청이에요. 목록을 확인해주세요.";
                 if ("INVALID_CANDIDATE".equals(reason)) return "요청 조건이 바뀌었어요. 다시 검색해주세요.";
@@ -200,7 +216,7 @@ final class FirebaseRequestRepository implements RequestRepository {
         final int current = generation;
         authListener = auth -> {
             if (current == generation && !signedIn()) {
-                stopListening(); items.clear();
+                stopListening(); items.clear(); confirmed.clear();
                 loadError = "다시 로그인해주세요."; changed();
             }
         };
@@ -216,8 +232,11 @@ final class FirebaseRequestRepository implements RequestRepository {
                     }
                     if (snapshot == null) return;
                     Map<String, Object> values = new HashMap<>();
+                    confirmed.clear();
                     for (com.google.firebase.firestore.QueryDocumentSnapshot match : snapshot) {
                         values.put(match.getId(), match.get("status"));
+                        ConfirmedMatchWindow window = ConfirmedMatchWindow.fromDocument(match.getId(), match.getData());
+                        if (window != null) confirmed.add(window);
                     }
                     RequestMatchSnapshot parsed = RequestMatchSnapshot.parse(values);
                     items.replaceMatchStatuses(parsed.statuses);

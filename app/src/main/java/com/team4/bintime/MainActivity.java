@@ -37,6 +37,9 @@ public class MainActivity extends AppCompatActivity {
     private RequestRepository requests;
     private boolean popupShown;
     private boolean matchingOn = true;
+    private int matchingMinimum = 60;
+    public int matchingMinimum() { return matchingMinimum; }
+    public void setMatchingMinimum(int minutes) { matchingMinimum = minutes; }
     private int navigationGeneration;
     /** 알림 조회·후기 진입 중 다른 메인 화면을 방문하면 이전 이동 요청은 무효다. */
     public java.util.function.BooleanSupplier currentNavigation() {
@@ -64,6 +67,7 @@ public class MainActivity extends AppCompatActivity {
         if (requests instanceof MockRequestRepository) out.putSerializable("sharedRequests", (MockRequestRepository) requests);
         out.putBoolean("requestPopupShown", popupShown);
         out.putBoolean("matchingOn", matchingOn);
+        out.putInt("matchingMinimum", matchingMinimum);
         super.onSaveInstanceState(out);
     }
 
@@ -93,6 +97,7 @@ public class MainActivity extends AppCompatActivity {
             if (restored != null) RequestRepositories.restoreMock(this, restored);
             popupShown = savedInstanceState.getBoolean("requestPopupShown");
             matchingOn = savedInstanceState.getBoolean("matchingOn", true);
+            matchingMinimum = savedInstanceState.getInt("matchingMinimum", 60);
         }
         requests = RequestRepositories.get(this);
         super.onCreate(savedInstanceState);

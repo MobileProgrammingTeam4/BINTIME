@@ -86,10 +86,10 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("BT-017 → BT-019 실제 
     await db.doc("publicProfiles/receiver").delete();
     await expect(service.create("sender", input())).rejects.toMatchObject({ details: { reason: "INVALID_CANDIDATE" } });
   });
-  it.each(["sender", "receiver"])("%s의 기존 ACTIVE 매칭과 겹치면 거절한다", async uid => {
+  it.each(["sender", "receiver"])("%s의 ACTIVE 시간을 뺀 나머지가 60분 미만이면 적격 후보가 아니다", async uid => {
     await db.doc("matches/existing").set({ participantUids: [uid, "third"], status: "ACTIVE",
       meetingDate: "2026-11-12", startMinute: 630, endMinute: 720 });
-    await expect(service.create("sender", input())).rejects.toMatchObject({ details: { reason: "MATCH_CONFLICT" } });
+    await expect(service.create("sender", input())).rejects.toMatchObject({ details: { reason: "INVALID_CANDIDATE" } });
     expect((await db.collection("matchRequests").get()).empty).toBe(true);
   });
   it("종료·다른 날짜·끝=시작 경계의 매칭은 충돌하지 않는다", async () => {

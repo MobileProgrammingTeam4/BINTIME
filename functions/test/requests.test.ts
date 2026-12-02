@@ -7,7 +7,7 @@ const now = new Date("2026-11-11T00:00:00Z");
 const valid = { toUid: "other", purpose: "스터디", meetingDate: "2026-11-11", startMinute: 600, endMinute: 660 };
 
 describe("BT-019 요청 계약", () => {
-  it("인증/후보/멱등 키만 허용하고 UID·시간 위조 필드는 거절한다", () => {
+  it("후보·멱등 키와 명시된 비교 필드 외 UID·시간 위조 필드는 거절한다", () => {
     const input = { candidateId: "candidate-1", clientRequestId: randomUUID() };
     expect(createInput.safeParse(input).success).toBe(true);
     expect(createInput.safeParse({ ...input, fromUid: "victim" }).success).toBe(false);
@@ -17,6 +17,15 @@ describe("BT-019 요청 계약", () => {
   it.each([0, 30, 59, 60, 89, 90, 119, 120, 149, 150, 179, 180])("%i분 스냅샷의 최소 60분 경계를 검사한다", (duration) => {
     const run = () => validateSnapshot("me", { ...valid, endMinute: 600 + duration }, now);
     if (duration < 60) expect(run).toThrow(); else expect(run().endMinute).toBe(600 + duration);
+  });
+  it("#170 comparison time is optional, strictly shaped and never accepts an ownership field", () => {
+    const input = { candidateId: "other", clientRequestId: randomUUID() };
+    const expectedTime = { meetingDate: "2026-12-01", startMinute: 780, endMinute: 840 };
+    expect(createInput.safeParse({ ...input, expectedTime }).success).toBe(true);
+    for (const patch of [{ startMinute: -1 }, { endMinute: 780 }, { endMinute: 1441 },
+      { meetingDate: "2026-02-30" }, { fromUid: "victim" }, { startMinute: 780.5 }]) {
+      expect(createInput.safeParse({ ...input, expectedTime: { ...expectedTime, ...patch } }).success).toBe(false);
+    }
   });
   it("자기 자신·잘못된 날짜·소수·범위 밖 시간·KST 종료 경계를 거절한다", () => {
     for (const patch of [{ toUid: "me" }, { meetingDate: "2026-02-30" }, { startMinute: 600.5 },

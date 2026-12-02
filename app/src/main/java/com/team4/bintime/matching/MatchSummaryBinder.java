@@ -56,7 +56,7 @@ public final class MatchSummaryBinder {
 
     private static RequestDraft requestDraft(RequestRepository repository, MatchCandidate candidate) {
         return repository.isMock() ? RequestDraft.mock(candidate)
-                : RequestDraft.verified(candidate.uid, candidate.uid, UUID.randomUUID().toString());
+                : RequestDraft.verified(candidate, UUID.randomUUID().toString());
     }
 
     /** BT-018 연결점. 실제 검색 후보는 verified draft를 공급한다. Mock 카드를 Firebase로 보내지 않는다. */
@@ -106,6 +106,15 @@ public final class MatchSummaryBinder {
                     // 네트워크 실패 후 같은 draft/UUID로 재시도할 수 있도록 리스너를 바꾸지 않는다.
                     binding.render(button);
                     Toast.makeText(activity, message, Toast.LENGTH_LONG).show();
+                }
+                @Override public void onSearchChanged(String message) {
+                    if (!canHandleResult(activity, button, binding)) return;
+                    onError(message);
+                    if (activity instanceof com.team4.bintime.MainActivity) {
+                        for (androidx.fragment.app.Fragment fragment : activity.getSupportFragmentManager().getFragments()) {
+                            if (fragment instanceof MatchingFragment) ((MatchingFragment) fragment).refreshAfterTimeChanged();
+                        }
+                    } else if (activity instanceof ProfileDetailActivity) activity.finish();
                 }
             });
         });
