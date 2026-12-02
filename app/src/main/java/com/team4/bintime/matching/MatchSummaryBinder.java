@@ -37,9 +37,9 @@ public final class MatchSummaryBinder {
         // BT-027: 점수 없음(-1)만 숨기고 0점은 0%로 보여준다
         summary.findViewById(R.id.matchRate).setVisibility(c.hasScore() ? View.VISIBLE : View.GONE);
         text(summary, R.id.matchReason, c.matchReason);
-        text(summary, R.id.time, c.dayLabel + " " + c.overlapStart + " ~ " + c.overlapEnd);
-        text(summary, R.id.duration, MatchFilter.formatDuration(c.overlapMinutes()) + " 겹침");
-        text(summary, R.id.reasons, String.join("\n", c.reasons));
+        com.team4.bintime.common.TimeMatchViews.bind(summary,
+                c.dayLabel + " " + c.overlapStart + " ~ " + c.overlapEnd,
+                MatchFilter.formatDuration(c.overlapMinutes()) + " 겹침", c.reasons);
         TextView place = summary.findViewById(R.id.aiPlace);
         boolean hasPlace = showPlace && c.aiPlace != null;
         place.setVisibility(hasPlace ? View.VISIBLE : View.GONE);

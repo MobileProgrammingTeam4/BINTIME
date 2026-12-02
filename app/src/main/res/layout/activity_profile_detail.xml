@@ -94,8 +94,9 @@
                 android:textAppearance="@style/TextAppearance.BinTime.BodyS"
                 tools:text="같이 공부할 친구 찾아요! 공강에 가볍게 커피 한 잔도 좋아해요 :)" />
 
-            <!-- 선호태그 -->
+            <!-- 선호태그 (태그가 없으면 제목과 함께 숨김, BT-055) -->
             <TextView
+                android:id="@+id/tagsLabel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"

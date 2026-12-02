@@ -25,6 +25,7 @@ public class MatchCandidate {
     public final String intro;
     /** 겹치는 공강 날짜 표시. 실데이터는 "오늘(월)" 또는 "11/17(화)" */
     public String dayLabel = "오늘";
+    /** Exact search date for matching display-only reasons to an immutable request snapshot. */
     public String meetingDate;
     /** publicProfiles.photoPath (Storage 경로). 없으면 기본 이미지. */
     public String photoPath;

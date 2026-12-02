@@ -8,6 +8,7 @@ import { beforeAll, afterAll, beforeEach, describe, expect, it, vi } from "vites
 import { NotificationService } from "../src/notification/service";
 import { NotificationEvents } from "../src/notification/events";
 import { AvailabilityReminders } from "../src/notification/availability";
+import { logger } from "firebase-functions";
 
 const projectId = "demo-bintime-notifications", app = initializeApp({ projectId }, randomUUID()), db = getFirestore(app);
 let env: RulesTestEnvironment, clock = Date.parse("2026-11-24T09:59:00+09:00");
@@ -54,11 +55,17 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("BT-039 inbox, routing, FC
     expect(JSON.stringify(send.mock.calls[0][0])).not.toContain("actorUid");
   });
   it("transient FCM failures stop after three attempts; inbox is not rolled back", async () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(logger, "error").mockImplementation(() => {});
     await db.doc("notificationDevices/first").set({ uid: "a", token: "token_a" }); send.mockRejectedValue(new Error("offline"));
     const id = await service().emit("a", "one", { type: "message", targetId: "room" });
     for (let n = 0; n < 4; n++) { await service().deliver(id); clock += 180_000; }
     expect(send).toHaveBeenCalledTimes(3); expect((await db.doc(`notificationPushJobs/${id}`).get()).get("status")).toBe("FAILED");
     expect((await db.doc(`notifications/a/items/${id}`).get()).exists).toBe(true);
+    expect(warn).toHaveBeenCalledWith("notification_push_retry", { jobId: id, attempt: 3 });
+    expect(error).toHaveBeenCalledWith("notification_push_exhausted", { jobId: id, attempts: 3 });
+    expect(JSON.stringify([...warn.mock.calls, ...error.mock.calls])).not.toContain("token_a");
+    warn.mockRestore(); error.mockRestore();
   });
   it("early-ended appointments do not produce review notifications and invalid review authors are rejected", async () => {
     const events = new NotificationEvents(db, service());
@@ -70,6 +77,29 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("BT-039 inbox, routing, FC
     await events.reviewCreated("review", { matchId: "match", authorUid: "b", targetUid: "a", comment: "PRIVATE" });
     const notices = await db.collection("notifications/a/items").get(); expect(notices.size).toBe(1);
     expect(JSON.stringify(notices.docs[0].data())).not.toContain("PRIVATE");
+  });
+  it("BT-058 duplicate request/accept/end events notify only their intended recipients", async () => {
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    try {
+      const events = new NotificationEvents(db, service());
+      const request = { fromUid: "a", toUid: "b", status: "PENDING", meetingDate: "2026-11-24", endMinute: 690 };
+      await db.doc("matchRequests/flow").set(request);
+      await Promise.all([events.requestCreated("flow", request), events.requestCreated("flow", request)]);
+      expect((await db.collection("notifications/a/items").get()).size).toBe(0);
+      expect((await db.collection("notifications/b/items").get()).docs.map(d => d.get("type"))).toEqual(["request"]);
+      await db.doc("matchRequests/flow").update({ status: "ACCEPTED" });
+      const match = { status: "ACTIVE", participantUids: ["a", "b"] };
+      await Promise.all([events.matchChanged("flow", undefined, match), events.matchChanged("flow", undefined, match)]);
+      await events.requestCreated("flow", request); // delayed create must not reopen a terminal request
+      const ended = { ...match, status: "ENDED", reviewEligible: true };
+      await Promise.all([events.matchChanged("flow", match, ended), events.matchChanged("flow", match, ended)]);
+      await events.matchChanged("flow", ended, ended);
+      for (const [uid, types] of [["a", ["accepted", "reviewWrite"]], ["b", ["request", "reviewWrite"]]] as const) {
+        expect((await db.collection(`notifications/${uid}/items`).get()).docs.map(d => d.get("type")).sort()).toEqual([...types].sort());
+      }
+      expect((await db.collection("notificationPushJobs").get()).size).toBe(4);
+      expect((await db.collection("notifications/outsider/items").get()).empty).toBe(true);
+    } finally { vi.restoreAllMocks(); }
   });
   async function seedAvailability() {
     await db.doc("availability/a").set({ sourceRevision: 1, slots: [{ dayOfWeek: 2, startMinute: 600, endMinute: 690 }] });

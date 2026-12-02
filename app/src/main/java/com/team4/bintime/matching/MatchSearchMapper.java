@@ -85,7 +85,8 @@ final class MatchSearchMapper {
         // 배지 아래(matchReason)는 짧은 태그 자리라 비우고, 문장인 추천 활동은 이유 칸 마지막 줄로 둔다(카드 배치 깨짐 방지).
         List<String> reasons = strings(raw.get("reasons"));
         Object activity = raw.get("suggestedActivity");
-        if (activity instanceof String && !((String) activity).isEmpty()) reasons.add("추천 활동: " + activity);
+        if (!reasons.isEmpty() && activity instanceof String && !((String) activity).trim().isEmpty())
+            reasons.add("추천 활동: " + ((String) activity).trim());
         MatchCandidate c = new MatchCandidate((String) raw.get("candidateId"), profile.getNickname(),
                 profile.getDepartment(), gradeNumber(profile.getGrade()), profile.getGender(), score, "",
                 hhmm(num(raw.get("startMinute"))), hhmm(num(raw.get("endMinute"))), (String) raw.get("purpose"),
@@ -113,7 +114,7 @@ final class MatchSearchMapper {
     static List<String> strings(Object value) {
         List<String> out = new ArrayList<>(); // 호출부가 줄을 더 붙이므로 수정 가능한 목록
         if (!(value instanceof List)) return out;
-        for (Object item : (List<?>) value) if (item instanceof String && !((String) item).isEmpty()) out.add((String) item);
+        for (Object item : (List<?>) value) if (item instanceof String && !((String) item).trim().isEmpty()) out.add(((String) item).trim());
         return out;
     }
 

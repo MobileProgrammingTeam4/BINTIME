@@ -1,15 +1,6 @@
 {
   "indexes": [
     {
-      "collectionGroup": "matches",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "participantUids", "arrayConfig": "CONTAINS" },
-        { "fieldPath": "status", "order": "ASCENDING" },
-        { "fieldPath": "meetingDate", "order": "ASCENDING" }
-      ]
-    },
-    {
       "collectionGroup": "matchRequests",
       "queryScope": "COLLECTION",
       "fields": [

@@ -27,13 +27,36 @@ service cloud.firestore {
     }
 
     // 앱 ProfileValidator 와 같은 필수값·길이 제한 (닉네임 1~10자, 학과 필수, 소개 150자 이하)
+    // #166 리뷰 후속(B): 공개 프로필은 학교 계정 모두가 읽으므로 앱이 쓰는 필드만 허용하고 크기 상한을 둔다.
+    // 상한은 앱 값보다 넉넉하게 잡는다(학과 50자, 학년·성별 10자, 관심 태그 20개 = matchSettings.preferredTags 상한).
+    // 기존 문서도 다음 수정 때 병합 결과로 같은 검사를 받으므로, 앱이 처음부터 쓰던 필드 11개를 그대로 허용한다.
+    // 관심 태그 한 칸: 1~20자 문자열(AI 추천 태그 generateProfile 출력과 같은 상한, #169 리뷰 D).
+    // 규칙에는 반복문이 없어 최대 20칸을 하나씩 확인한다(validSlotAt 과 같은 방식).
+    function validTagAt(tags, i) {
+      return tags.size() <= i || (tags[i] is string && tags[i].size() >= 1 && tags[i].size() <= 20);
+    }
+
+    function validTags(tags) {
+      return tags is list && tags.size() <= 20
+          && validTagAt(tags, 0) && validTagAt(tags, 1) && validTagAt(tags, 2) && validTagAt(tags, 3)
+          && validTagAt(tags, 4) && validTagAt(tags, 5) && validTagAt(tags, 6) && validTagAt(tags, 7)
+          && validTagAt(tags, 8) && validTagAt(tags, 9) && validTagAt(tags, 10) && validTagAt(tags, 11)
+          && validTagAt(tags, 12) && validTagAt(tags, 13) && validTagAt(tags, 14) && validTagAt(tags, 15)
+          && validTagAt(tags, 16) && validTagAt(tags, 17) && validTagAt(tags, 18) && validTagAt(tags, 19);
+    }
+
     function validProfile() {
       let d = request.resource.data;
-      return d.uid == request.auth.uid
+      return d.keys().hasOnly(['uid', 'email', 'nickname', 'department', 'grade', 'gender', 'bio',
+                               'interestTags', 'photoPath', 'profileCompleted', 'updatedAt'])
+          && d.uid == request.auth.uid
           && d.nickname is string && d.nickname.size() >= 1 && d.nickname.size() <= 10
-          && d.department is string && d.department.size() >= 1
+          && d.department is string && d.department.size() >= 1 && d.department.size() <= 50
+          && optionalText(d, 'grade', 10) && optionalText(d, 'gender', 10)
           && (!('bio' in d) || (d.bio is string && d.bio.size() <= 150))
-          && (!('interestTags' in d) || d.interestTags is list)
+          && (!('interestTags' in d) || validTags(d.interestTags))
+          && (!('profileCompleted' in d) || d.profileCompleted is bool)
+          && (!('updatedAt' in d) || d.updatedAt is timestamp)
           && (!('photoPath' in d) || d.photoPath == null
               || d.photoPath == 'profileImages/' + request.auth.uid + '/profile.jpg');
     }

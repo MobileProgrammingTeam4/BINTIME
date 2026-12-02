@@ -29,6 +29,11 @@ export interface MatchStore {
 /** shortcut: 후보를 최대 200명만 본다, 사용자가 늘면 공강 요일 색인 쿼리로 바꾼다. */
 const CANDIDATE_LIMIT = 200;
 
+/** Distinguish corrupt occupancy from an unavailable Firestore query; never hide infrastructure errors. */
+class InvalidConfirmedMatchError extends Error {
+  constructor() { super("Invalid confirmed match time"); }
+}
+
 export class FirestoreMatchStore implements MatchStore {
   /** get 에 (ref) => tx.get(ref) 를 넘기면 같은 트랜잭션 안에서 읽는다. */
   constructor(
@@ -62,12 +67,13 @@ export class FirestoreMatchStore implements MatchStore {
 
   async confirmed(uid: string, now: Date): Promise<BusyWindow[]> {
     const snapshot = await this.query(this.db.collection("matches").where("participantUids", "array-contains", uid)
-      .where("status", "==", "ACTIVE").where("meetingDate", ">=", seoulTime(now).date)
+      .where("meetingDate", ">=", seoulTime(now).date)
       .where("meetingDate", "<=", seoulTime(now, 7).date));
-    return snapshot.docs.map(doc => {
+    // Reuse the existing participant/date index. ENDED rows are read, but never occupy a slot.
+    return snapshot.docs.filter(doc => doc.get("status") === "ACTIVE").map(doc => {
       const d = doc.data();
       if (typeof d.meetingDate !== "string" || !Number.isInteger(d.startMinute) || !Number.isInteger(d.endMinute)
-          || d.startMinute < 0 || d.startMinute >= d.endMinute || d.endMinute > 1440) throw new Error("Invalid confirmed match time");
+          || d.startMinute < 0 || d.startMinute >= d.endMinute || d.endMinute > 1440) throw new InvalidConfirmedMatchError();
       return { meetingDate: d.meetingDate, startMinute: d.startMinute, endMinute: d.endMinute };
     });
   }
@@ -122,7 +128,15 @@ export async function searchMatches(store: MatchStore, uid: string, now: Date): 
   const uids = (await store.matchingUids(CANDIDATE_LIMIT + 1)).filter((id) => id !== uid).slice(0, CANDIDATE_LIMIT);
   const results = await Promise.all(
     uids.map(async (id) => {
-      const [theirs, theirSlots, busy] = await Promise.all([store.settings(id), store.slots(id), store.confirmed?.(id, now) ?? []]);
+      let data;
+      try {
+        data = await Promise.all([store.settings(id), store.slots(id), store.confirmed?.(id, now) ?? []] as const);
+      } catch (error) {
+        // Unknown occupancy excludes this candidate, not every other candidate. Creation remains strict.
+        if (error instanceof InvalidConfirmedMatchError) return null;
+        throw error;
+      }
+      const [theirs, theirSlots, busy] = data;
       const candidate = evaluate(me, reference, id, theirs, remainingSlots(theirSlots, reference.meetingDate, busy));
       if (!candidate || (await eitherBlocked(store, uid, id))) return null;
       if (store.requestEligible && !(await store.requestEligible(uid, id, now, candidate))) return null;

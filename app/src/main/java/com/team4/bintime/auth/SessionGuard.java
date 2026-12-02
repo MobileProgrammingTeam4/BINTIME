@@ -71,6 +71,7 @@ public final class SessionGuard {
                 userSignOutInProgress = false; return;
             }
             ProfileRepositories.get(app).clearSessionCaches();
+            com.team4.bintime.matching.MatchReasonCache.shared().clear();
             // BT-048 검수 원본 사본도 이전 계정 데이터라 함께 비운다(#140 리뷰 후속).
             TimetableOriginals.clearInBackground(app);
             AuthRepositories.get(app).signOut();
@@ -89,6 +90,7 @@ public final class SessionGuard {
         if (expired) Toast.makeText(app, R.string.session_expired, Toast.LENGTH_SHORT).show();
         // 계정 삭제·정지·토큰 만료로 강제 로그아웃된 경우에도 이전 계정의 기기 안 캐시를 비운다(#142 리뷰 C).
         ProfileRepositories.get(app).clearSessionCaches();
+        com.team4.bintime.matching.MatchReasonCache.shared().clear();
         TimetableOriginals.clearInBackground(app);
         Intent intent = new Intent(activity, OnboardingActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);

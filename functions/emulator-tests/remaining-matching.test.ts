@@ -85,4 +85,49 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("#170 actual search and re
     await busy("a", 780, 1020);
     expect(await s.create("a", draft)).toEqual(first);
   });
+  it.each(["840", 840.5, -1, 900, 1441])(
+    "corrupt candidate occupancy (%s) excludes only that candidate and cannot create a request", async startMinute => {
+      for (const collection of ["users", "publicProfiles", "matchSettings", "timetables", "availability"]) {
+        const source = (await db.doc(`${collection}/b`).get()).data()!;
+        await db.doc(`${collection}/c`).set({ ...source, ...(collection === "timetables" ? { uid: "c" } : {}) });
+      }
+      await db.doc("matches/corrupt").set({ participantUids: ["b", "third"], status: "ACTIVE",
+        meetingDate: "2026-12-01", startMinute, endMinute: 900 });
+      const result = await search();
+      expect(result.status).toBe("OK");
+      expect(result.candidates.map(candidate => candidate.candidateId)).toEqual(["c"]);
+      await expect(service().create("a", { candidateId: "b", clientRequestId: randomUUID() })).rejects.toThrow("Invalid confirmed match time");
+      expect((await db.collection("matchRequests").get()).empty).toBe(true);
+    });
+  it("corrupt own occupancy still fails closed instead of treating booked time as free", async () => {
+    await busy("a", 900, 840);
+    await expect(search()).rejects.toThrow("Invalid confirmed match time");
+    await expect(service().create("a", { candidateId: "b", clientRequestId: randomUUID() })).rejects.toThrow("Invalid confirmed match time");
+    expect((await db.collection("matchRequests").get()).empty).toBe(true);
+  });
+  it("ENDED rows read through the existing index do not occupy time or trigger ACTIVE validation", async () => {
+    await db.doc("matches/booked").update({ status: "ENDED", startMinute: "legacy" });
+    expect(await search()).toMatchObject({ status: "OK", reference: { startMinute: 780, endMinute: 1020 } });
+    expect(await service().create("a", { candidateId: "b", clientRequestId: randomUUID() }))
+      .toMatchObject({ startMinute: 780, endMinute: 1020 });
+  });
+  it("Firestore failures are not converted to a successful empty candidate result", async () => {
+    const backing = new FirestoreMatchStore(db);
+    const confirmed = backing.confirmed.bind(backing);
+    backing.confirmed = async (uid, time) => {
+      if (uid === "b") throw new Error("Firestore unavailable");
+      return confirmed(uid, time);
+    };
+    await expect(searchMatches(backing, "a", now())).rejects.toThrow("Firestore unavailable");
+  });
+  it("acceptance rejects corrupt ACTIVE time and preserves the PENDING snapshot", async () => {
+    const created = await service().create("a", { candidateId: "b", clientRequestId: randomUUID() });
+    const before = (await db.doc(`matchRequests/${created.id}`).get()).data();
+    await db.doc("matches/corrupt").set({ participantUids: ["b", "third"], status: "ACTIVE",
+      meetingDate: "2026-12-01", startMinute: "bad", endMinute: 900 });
+    await expect(service().respond("b", { requestId: created.id, action: "ACCEPTED" }))
+      .rejects.toMatchObject({ code: "data-loss", details: { reason: "INVALID_MATCH" } });
+    expect((await db.doc(`matchRequests/${created.id}`).get()).data()).toEqual(before);
+    expect((await db.doc(`matches/${created.id}`).get()).exists).toBe(false);
+  });
 });

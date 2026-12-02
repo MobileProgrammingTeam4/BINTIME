@@ -10,6 +10,7 @@ import { ChatLinkService } from "../src/chat/link";
 import { RoomStateService } from "../src/chat/roomState";
 import { MatchEndService } from "../src/requests/endMatch";
 import { createEndMatchCallable } from "../src/requests/endCallable";
+import { logger } from "firebase-functions";
 
 const projectId = "demo-bintime-end", id = "a".repeat(64), other = "b".repeat(64);
 const app = initializeApp({ projectId, databaseURL: `http://${process.env.FIREBASE_DATABASE_EMULATOR_HOST ?? "127.0.0.1:9000"}?ns=${projectId}` }, randomUUID());
@@ -96,10 +97,38 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_DA
     await rooms().retryBatch();
     expect((await rtdb.ref(`userChatRooms/a/${id}/status`).get()).val()).toBe("ENDED");
   });
+  it("BT-059 failed room retries leave a trace and the durable job for a later run", async () => {
+    await new ChatLinkService(db, rtdb, now).link(id);
+    const mirror = rooms(), warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const sync = vi.spyOn(mirror, "sync").mockRejectedValue(new Error("private transport detail"));
+    await new MatchEndService(db, mirror, now).end(id, "a");
+    await mirror.retryBatch();
+    expect(warn).toHaveBeenCalledWith("room_state_retry_failed", { roomId: id });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("private transport detail");
+    expect((await db.doc(`roomStateJobs/${id}`).get()).get("status")).toBe("PENDING");
+    sync.mockRestore(); await mirror.retryBatch();
+    expect((await db.doc(`roomStateJobs/${id}`).get()).get("status")).toBe("DONE");
+  });
   it("scheduled ending handles old dates, exact boundary and leaves future appointments", async () => {
     await seed(id, { meetingDate: "2026-11-23" }); await seed(other, { endMinute: 630 }); await seed("c".repeat(64), { endMinute: 631 });
     expect(await service().runBatch()).toMatchObject({ ended: 2, failed: 0 });
     expect((await db.doc(`matches/${"c".repeat(64)}`).get()).get("status")).toBe("ACTIVE");
+  });
+  it("BT-058 automatic/manual ending at the exact deadline commits one decision and repairs both lists", async () => {
+    await new ChatLinkService(db, rtdb, now).link(id);
+    clock = Date.parse("2026-11-24T11:00:00+09:00");
+    await Promise.all([service().runBatch(), service().end(id, "a"), service().end(id, "b")]);
+    const match = (await db.doc(`matches/${id}`).get()).data();
+    expect(match).toMatchObject({ status: "ENDED", endReason: "AUTO", endedBy: null,
+      reviewEligible: true, meetingDate: "2026-11-24", startMinute: 600, endMinute: 660 });
+    expect(match!.endedAt.toMillis()).toBe(clock);
+    await rooms().retryBatch();
+    for (const uid of ["a", "b"]) expect((await rtdb.ref(`userChatRooms/${uid}/${id}/status`).get()).val()).toBe("ENDED");
+    expect((await rtdb.ref(`chatRooms/${id}/control/writable`).get()).val()).toBe(true);
+    const revision = (await db.collection("chatPairs").get()).docs[0].get("stateRevision");
+    await service().runBatch(); await service().end(id, "a");
+    expect((await db.doc(`matches/${id}`).get()).data()).toEqual(match);
+    expect((await db.collection("chatPairs").get()).docs[0].get("stateRevision")).toBe(revision);
   });
   it("Callable refuses unauthenticated users and client supplied ownership fields", async () => {
     const fn = createEndMatchCallable(service);
