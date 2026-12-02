@@ -147,9 +147,9 @@ describe("searchMatches", () => {
 
 describe("searchMatches Callable", () => {
   const store = new MemoryStore({ me: { settings: on(), slots: [s(1, 840, 960)] } });
-  const fn = createSearchCallable(() => store, () => MON_1410, () => [".ac.kr"]);
+  const fn = createSearchCallable(() => store, () => MON_1410, () => ["kookmin.ac.kr"]);
   const call = (auth?: { uid: string; token: object }) => fn.run({ data: {}, auth, rawRequest: {} } as never);
-  const school = { email: "me@school.ac.kr", email_verified: true };
+  const school = { email: "me@kookmin.ac.kr", email_verified: true };
   it("로그인 없으면 unauthenticated", async () => {
     await expect(call()).rejects.toMatchObject({ code: "unauthenticated" });
   });
@@ -162,14 +162,14 @@ describe("searchMatches Callable", () => {
   });
   it("OK 결과 후보에 점수기를 적용한다(BT-027)", async () => {
     const two = new MemoryStore({ me: { settings: on(), slots: [s(1, 840, 960)] }, you: { settings: on(), slots: [s(1, 840, 960)] } });
-    const scored = createSearchCallable(() => two, () => MON_1410, () => [".ac.kr"],
+    const scored = createSearchCallable(() => two, () => MON_1410, () => ["kookmin.ac.kr"],
       async (_uid, candidates) => candidates.map((c) => ({ ...c, score: 70 })));
     const res = await scored.run({ data: {}, auth: { uid: "me", token: school }, rawRequest: {} } as never);
     expect(res).toMatchObject({ status: "OK", candidates: [{ candidateId: "you", score: 70 }] });
   });
   it("OK 결과 후보에 기준 공강 요일·겹친 시간으로 추천 장소를 붙인다(BT-042)", async () => {
     const two = new MemoryStore({ me: { settings: on(), slots: [s(1, 840, 960)] }, you: { settings: on(), slots: [s(1, 840, 960)] } });
-    const fn2 = createSearchCallable(() => two, () => MON_1410, () => [".ac.kr"], async (_uid, candidates) => candidates);
+    const fn2 = createSearchCallable(() => two, () => MON_1410, () => ["kookmin.ac.kr"], async (_uid, candidates) => candidates);
     const res = await fn2.run({ data: {}, auth: { uid: "me", token: school }, rawRequest: {} } as never);
     const open = candidatePlaces("전체", 1, 850, 960);
     expect(open.length).toBeGreaterThan(1);

@@ -16,6 +16,11 @@ import com.team4.bintime.R;
 import com.team4.bintime.common.ChipViews;
 
 import java.util.Locale;
+import com.team4.bintime.request.ConfirmedMatchWindow;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Collections;
 
 public class TimetableWeekView extends LinearLayout {
     /** 기본 표시 시작 칸(자정 기준 30분 칸, 18 = 09:00). */
@@ -24,6 +29,7 @@ public class TimetableWeekView extends LinearLayout {
     static final int END_DEFAULT_SLOT = 42;
     private static final int MINUTES = TimetableDraft.SLOT_MINUTES;
     private final LinearLayout table;
+    private List<ConfirmedMatchWindow> confirmed = Collections.emptyList();
 
     public TimetableWeekView(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -37,13 +43,26 @@ public class TimetableWeekView extends LinearLayout {
     }
 
     void bind(TimetableDraft draft, Runnable onChange) {
+        bind(draft, Collections.emptyList(), onChange);
+    }
+
+    void bind(TimetableDraft draft, List<ConfirmedMatchWindow> windows, Runnable onChange) {
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
+        confirmed = new java.util.ArrayList<>();
+        for (ConfirmedMatchWindow w : windows) if (w.inWeek(today)) confirmed.add(w);
         table.removeAllViews();
         int[] range = visibleSlots(draft.courses);
+        for (ConfirmedMatchWindow w : confirmed) {
+            range[0] = Math.min(range[0], w.startMinute / 60 * 2);
+            range[1] = Math.max(range[1], (w.endMinute + 59) / 60 * 2);
+        }
         int first = range[0];
         int end = range[1];
         int rowHeight = ChipViews.dp(getContext(), 32);
         addTimeAxis(first, end, rowHeight);
-        for (int day = 0; day < TimetableDraft.DAYS.length; day++) {
+        int days = TimetableDraft.DAYS.length;
+        for (ConfirmedMatchWindow w : confirmed) if (w.date.getDayOfWeek().getValue() > 5) days = 7;
+        for (int day = 0; day < days; day++) {
             addDay(draft, day, first, end, rowHeight, onChange);
         }
     }
@@ -82,7 +101,7 @@ public class TimetableWeekView extends LinearLayout {
     private void addDay(TimetableDraft draft, int day, int first, int end, int rowHeight, Runnable onChange) {
         LinearLayout column = new LinearLayout(getContext());
         column.setOrientation(VERTICAL);
-        column.addView(header(TimetableDraft.DAYS[day]), new LayoutParams(-1, ChipViews.dp(getContext(), 36)));
+        column.addView(header(dayLabel(day)), new LayoutParams(-1, ChipViews.dp(getContext(), 36)));
         FrameLayout body = new FrameLayout(getContext());
         TextView[] slots = new TextView[end - first];
         for (int slot = first; slot < end; slot++) {
@@ -131,6 +150,21 @@ public class TimetableWeekView extends LinearLayout {
             block.addView(room);
             addAt(body, block, top, height);
         }
+        // Figma Selected cell: exact minute geometry, red fill and white label, separate from source courses/freeCells.
+        for (ConfirmedMatchWindow w : confirmed) {
+            if (w.date.getDayOfWeek().getValue() - 1 != day) continue;
+            TextView block = label(getContext().getString(R.string.timetable_confirmed_match), 10, R.color.bg_card);
+            block.setTypeface(null, Typeface.BOLD);
+            block.setPadding(ChipViews.dp(getContext(), 2), ChipViews.dp(getContext(), 2), 0, 0);
+            block.setBackgroundResource(R.color.action_primary);
+            block.setFocusable(true); block.setClickable(true);
+            block.setContentDescription(getContext().getString(R.string.timetable_confirmed_match_description,
+                    w.date.toString(), String.format(Locale.ROOT, "%02d:%02d", w.startMinute / 60, w.startMinute % 60),
+                    String.format(Locale.ROOT, "%02d:%02d", w.endMinute / 60, w.endMinute % 60)));
+            int top = Math.round((w.startMinute - first * MINUTES) * rowHeight / (float) MINUTES);
+            int height = Math.max(1, Math.round((w.endMinute - w.startMinute) * rowHeight / (float) MINUTES));
+            addAt(body, block, top, height);
+        }
         column.addView(body, new LayoutParams(-1, (end - first) * rowHeight));
         table.addView(column, new LayoutParams(0, -2, 1f));
     }
@@ -138,14 +172,22 @@ public class TimetableWeekView extends LinearLayout {
     private void paintSlot(TextView cell, TimetableDraft draft, int day, int slot) {
         boolean selected = draft.isFreeSelected(day, slot);
         boolean above = slot > 0 && draft.isFreeSelected(day, slot - 1);
+        for (ConfirmedMatchWindow w : confirmed) {
+            if (w.date.getDayOfWeek().getValue() - 1 == day && w.endMinute > (slot - 1) * MINUTES && w.startMinute < slot * MINUTES)
+                above = false;
+        }
         boolean below = slot < 47 && draft.isFreeSelected(day, slot + 1);
         int background = R.drawable.cell_empty;
         if (selected) background = below ? R.drawable.cell_free_top : R.drawable.cell_free_single;
         cell.setBackgroundResource(background);
         cell.setText(selected && !above ? "공강" : "");
         cell.setSelected(selected);
-        cell.setContentDescription(TimetableDraft.DAYS[day] + "요일 " + slotRange(slot)
+        cell.setContentDescription(dayLabel(day) + "요일 " + slotRange(slot)
                 + (selected ? " 공강 선택됨" : " 공강 선택"));
+    }
+
+    private static String dayLabel(int day) {
+        return java.time.DayOfWeek.of(day + 1).getDisplayName(java.time.format.TextStyle.SHORT, Locale.KOREAN);
     }
 
     private TextView header(String text) {

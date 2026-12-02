@@ -212,6 +212,15 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_DA
     await accept(id);
     const before = await read(`matches/${id}`);
     expect(await found("third", "receiver")).toBeUndefined();
+    // #170: the booked searcher skips its fully occupied block; an unbooked searcher's
+    // valid reference still does not advance merely because this recipient is unavailable.
+    // At Wednesday 11/11 the next Thursday 11/19 is outside the 8-day search range.
+    expect(await search("receiver")).toEqual({ status: "NO_FREE_SLOT", candidates: [] });
+    clock = initial + 24 * 60 * 60 * 1000;
+    expect(await search("receiver")).toMatchObject({ status: "OK", reference: {
+      meetingDate: "2026-11-19", startMinute: 600, endMinute: 690,
+    } });
+    clock = initial;
 
     for (const uid of uids) await changeTimetable(uid, [MOVED]);
     expect(await found("third", "receiver")).toMatchObject({ startMinute: 780, endMinute: 900 });

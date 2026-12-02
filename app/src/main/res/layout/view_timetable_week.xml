@@ -77,6 +77,15 @@
                 android:text="공강"
                 android:textAppearance="@style/TextAppearance.BinTime.BodyS"
                 android:textColor="@color/text_secondary" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:drawableStart="@drawable/timetable_dot_confirmed"
+                android:drawablePadding="5dp"
+                android:text="@string/timetable_confirmed_match_legend"
+                android:textAppearance="@style/TextAppearance.BinTime.BodyS"
+                android:textColor="@color/text_secondary" />
         </LinearLayout>
     </LinearLayout>
 </merge>

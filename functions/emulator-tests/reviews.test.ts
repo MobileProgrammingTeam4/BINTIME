@@ -112,7 +112,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("BT-044 매칭 후기", ()
     await service.submit("u0", input(ended));
     await service.submit("u1", input(ended));
     for (const uid of ["u0", "u1", "outsider"]) {
-      const client = env.authenticatedContext(uid, { email: `${uid}@school.ac.kr`, email_verified: true }).firestore();
+      const client = env.authenticatedContext(uid, { email: `${uid}@kookmin.ac.kr`, email_verified: true }).firestore();
       await assertFails(getDoc(doc(client, "reviews", reviewId(ended, "u0"))));
       await assertFails(getDoc(doc(client, "reviews", reviewId(ended, "u1"))));
       await assertFails(getDocs(query(collection(client, "reviews"), where("matchId", "==", ended))));

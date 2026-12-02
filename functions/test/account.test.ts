@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { createDeleteAccountCallable } from "../src/account/callable";
 import type { AccountDeletionService } from "../src/account/deleteAccount";
 
-const schoolAuth = (uid: string) => ({ uid, token: { email: `${uid}@school.ac.kr`, email_verified: true } });
-const suffixes = () => [".ac.kr"];
+const schoolAuth = (uid: string) => ({ uid, token: { email: `${uid}@kookmin.ac.kr`, email_verified: true } });
+const suffixes = () => ["kookmin.ac.kr"];
 const noDatabase = () => { throw new Error("must not access database"); };
 
 describe("BT-045 deleteAccount Callable", () => {

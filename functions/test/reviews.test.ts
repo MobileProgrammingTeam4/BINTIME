@@ -5,7 +5,7 @@ import { getInput, REVIEW_KEYWORDS, reviewId, submitInput } from "../src/reviews
 /** BT-044 후기 입력 계약과 Callable 앞단 검사(저장소 접근 전). */
 const matchId = "a".repeat(64);
 const valid = { matchId, satisfaction: "GOOD", keywords: ["ON_TIME", "KIND_MANNER"], comment: " 좋았어요 " };
-const school = { uid: "me", token: { email: "me@school.ac.kr", email_verified: true } };
+const school = { uid: "me", token: { email: "me@kookmin.ac.kr", email_verified: true } };
 const noDb = () => { throw new Error("must not access database"); };
 
 describe("submitReview 입력", () => {
@@ -47,7 +47,7 @@ describe("submitReview 입력", () => {
 
 describe("후기 Callable 앞단", () => {
   it("미로그인·학교 이메일 아님·잘못된 입력은 저장소 접근 전에 거부한다", async () => {
-    for (const callable of [createSubmitReviewCallable(noDb, () => [".ac.kr"]), createGetMatchReviewCallable(noDb, () => [".ac.kr"])]) {
+    for (const callable of [createSubmitReviewCallable(noDb, () => ["kookmin.ac.kr"]), createGetMatchReviewCallable(noDb, () => ["kookmin.ac.kr"])]) {
       await expect(callable.run({ data: { matchId } } as never)).rejects.toMatchObject({ code: "unauthenticated" });
       await expect(callable.run({ auth: { uid: "me", token: { email: "me@gmail.com", email_verified: true } }, data: { matchId } } as never))
         .rejects.toMatchObject({ code: "permission-denied" });
@@ -58,7 +58,7 @@ describe("후기 Callable 앞단", () => {
 
   it("예상하지 못한 오류는 unavailable/RETRY_LATER 로 바꾼다", async () => {
     const broken = { submit: async () => { throw new Error("db down"); } } as never;
-    await expect(createSubmitReviewCallable(() => broken, () => [".ac.kr"]).run({ auth: school, data: valid } as never))
+    await expect(createSubmitReviewCallable(() => broken, () => ["kookmin.ac.kr"]).run({ auth: school, data: valid } as never))
       .rejects.toMatchObject({ code: "unavailable", details: { reason: "RETRY_LATER" } });
   });
 });

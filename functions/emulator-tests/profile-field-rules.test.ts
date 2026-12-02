@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
  * 데이터는 모두 합성 fixture 다.
  */
 const projectId = "demo-bintime-profile-fields";
-const ME = "fixture-me", EMAIL = "me@school.ac.kr";
+const ME = "fixture-me", EMAIL = "me@kookmin.ac.kr";
 let env: RulesTestEnvironment;
 const me = () => env.authenticatedContext(ME, { email: EMAIL, email_verified: true }).firestore();
 
@@ -94,7 +94,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("#166 후속 프로필 필
   });
 
   it("기존 규칙(이메일·UID·공개 프로필 이메일 금지)은 그대로다", async () => {
-    await assertFails(setDoc(doc(me(), `users/${ME}`), userDoc({ email: "other@school.ac.kr" })));
+    await assertFails(setDoc(doc(me(), `users/${ME}`), userDoc({ email: "other@kookmin.ac.kr" })));
     await assertFails(setDoc(doc(me(), `publicProfiles/${ME}`), publicDoc({ email: EMAIL })));
     await assertFails(setDoc(doc(me(), `publicProfiles/${ME}`), publicDoc({ uid: "someone-else" })));
   });

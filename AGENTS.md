@@ -45,9 +45,12 @@
 
 - **Firebase Auth 이메일 링크 방식**을 사용합니다. 6자리 OTP 화면을 추가하지 않습니다.
 - 학교 이메일 허용 도메인 검증, **검증된 이메일당 한 계정** 정책, 로그인 복원·로그아웃·탈퇴를 고려합니다.
+- 허용 도메인은 **국민대학교 `@kookmin.ac.kr`만**(하위 도메인 제외, 2026-12-02 SM 결정)입니다. 앱 `EmailVerificationState`·Functions `ALLOWED_EMAIL_SUFFIXES=kookmin.ac.kr`(점 없는 항목 = 정확한 도메인)·`firestore.rules`·`storage.rules`를 함께 바꾸며 `schoolEmailRulesParity` 테스트가 일치를 확인합니다. 프로필 학과 검색은 국민대 공식 목록(`profile/KookminDepartments`, 출처·확인 날짜 포함)입니다. 계약은 `docs/KMU-ONLY.md`.
 - UID를 신뢰할 수 있는 토큰/SDK에서 확인합니다. 요청 본문의 UID를 신원으로 사용하지 않습니다.
 
 ### 시간표·매칭
+
+- #170 남은 공강 검색은 [`docs/MATCHING-170.md`](./docs/MATCHING-170.md)를 따른다. 양측의 실제 날짜 ACTIVE 구간을 빼고 기준 공강을 고른다. 원본 주간 선택·기존 스냅샷은 보존한다. `expectedTime`은 신청 시 비교용이며 서버가 시간을 결정한다. 불일치는 생성 없이 재검색한다.
 
 - 수업 직접 입력 CRUD는 항상 제공하며, **다중 이미지 선택 → Gemini 인식 → 중복 제거 → 사용자 검수/수정 → 저장** 흐름을 별도 지원합니다.
 - 공강 선택 UI의 30분 눈금과 최소 매칭 겹침 필터를 구분합니다. 허용 최소 겹침 필터는 **`60`, `90`, `120`, `150`, `180`분**만; 기본 `60`. **`0`과 `30`은 필터 값이 아닙니다.**
