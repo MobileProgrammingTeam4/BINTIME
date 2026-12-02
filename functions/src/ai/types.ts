@@ -139,6 +139,11 @@ export interface GeminiOptions {
   mediaResolutionEnv?: string;
   /** 있으면 이 환경 변수 값(MINIMAL|LOW|MEDIUM|HIGH)이 thinkingLevel 을 덮어쓴다. 비었거나 틀린 값은 무시 */
   thinkingLevelEnv?: string;
+  /**
+   * 있으면 이 환경 변수 값(양의 정수 ms)만큼 기다려도 Gemini 호출이 끝나지 않을 때 같은 요청을 한 번 더 보내고(헤지)
+   * 먼저 끝난 쪽을 쓴다. 비었거나 0·틀린 값이면 끈다.
+   */
+  hedgeMsEnv?: string;
 }
 
 export interface AiResponse<O> {

@@ -2,7 +2,7 @@ import { logger } from "firebase-functions";
 import { z } from "zod";
 import { MAX_ATTEMPTS, MIN_RETRY_BUDGET_RATIO, RETRY_DELAY_MS, seoulDateKey } from "./config";
 import { AiError, describeError } from "./errors";
-import type { GeminiMediaResolution, GeminiThinkingLevel, ModelCall, ModelClient, ModelUsage } from "./gemini";
+import type { GeminiMediaResolution, GeminiThinkingLevel, ModelCall, ModelClient, ModelResult, ModelUsage } from "./gemini";
 import type { AiContext, AiDeps, AiResponse, AiTask, GeminiSchemaMode } from "./types";
 
 /**
@@ -110,6 +110,8 @@ export async function runAiTask<I, O>(
       parallelCalls: stats.parallelCalls,
       parallelFailed: stats.parallelFailed,
       modelFormat: stats.modelFormat,
+      hedged: stats.hedged,
+      hedgeWon: stats.hedgeWon,
     });
   }
 }
@@ -170,6 +172,10 @@ interface AttemptStats {
   /** 마지막 Gemini 시도 시간 */
   geminiCallMs?: number;
   finishReason?: string;
+  /** 헤지를 켰을 때 실제로 보낸 Gemini 요청 수(원래 요청 + 헤지 요청, 모든 시도 합계). 끄면 없음 */
+  hedged?: number;
+  /** 헤지 요청이 먼저 끝나 그 결과를 쓴 횟수 */
+  hedgeWon?: number;
 }
 
 interface CallStats extends AttemptStats {
@@ -301,10 +307,83 @@ function summarize(perCall: AttemptStats[], stats: CallStats): void {
   const reasons = [...new Set(perCall.map((s) => s.finishReason).filter((r): r is string => !!r))];
   stats.finishReason = reasons.length ? reasons.join(",") : undefined;
   if (perCall.some((s) => s.retrySkipped)) stats.retrySkipped = "budget";
+  const hedged = perCall.filter((s) => s.hedged !== undefined);
+  if (hedged.length) {
+    stats.hedged = hedged.reduce((a, s) => a + (s.hedged ?? 0), 0);
+    stats.hedgeWon = hedged.reduce((a, s) => a + (s.hedgeWon ?? 0), 0);
+  }
 }
 
 function toAiError(error: unknown): AiError {
   return error instanceof AiError ? error : new AiError("INTERNAL", String(error));
+}
+
+/** 헤지 대기 시간(ms). 작업이 환경 변수를 두었고 값이 양의 정수면 그 값, 아니면 0(끔). */
+export function hedgeMsFor<I, O>(task: AiTask<I, O>, deps: AiDeps): number {
+  const env = task.geminiOptions?.hedgeMsEnv;
+  const raw = env ? taskEnv(deps, env) : undefined;
+  if (!raw || !/^\d+$/.test(raw)) return 0;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) && value > 0 ? value : 0;
+}
+
+/**
+ * 헤지 호출(작업 9). 첫 요청이 hedgeMs 안에 끝나지 않으면 같은 요청을 남은 시간(마감까지)으로 한 번 더 보낸다.
+ * 먼저 성공한 쪽을 쓰고 다른 쪽은 AbortController 로 취소한다. 헤지를 보내기 전에 첫 요청이 실패하면 그 오류를 그대로 던지고,
+ * 둘 다 실패하면 첫 요청의 오류를 던진다(오류 분류·재시도 규칙은 호출한 쪽이 지금처럼 적용한다).
+ */
+function generateHedged(
+  client: ModelClient,
+  call: ModelCall,
+  hedgeMs: number,
+  deadline: number,
+  clock: () => number,
+  stats: AttemptStats,
+): Promise<ModelResult> {
+  return new Promise<ModelResult>((resolve, reject) => {
+    const controllers: AbortController[] = [];
+    const errors: unknown[] = [];
+    let settled = 0;
+    let done = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const send = (index: number, timeoutMs: number) => {
+      const controller = new AbortController();
+      controllers[index] = controller;
+      stats.hedged = (stats.hedged ?? 0) + 1;
+      client.generate({ ...call, timeoutMs, abortSignal: controller.signal }).then(
+        (result) => {
+          settled++;
+          if (done) return;
+          done = true;
+          if (timer) clearTimeout(timer);
+          if (index === 1) stats.hedgeWon = (stats.hedgeWon ?? 0) + 1;
+          controllers.forEach((c, i) => { if (i !== index) c.abort(); });
+          resolve(result);
+        },
+        (error: unknown) => {
+          settled++;
+          errors[index] = error;
+          if (done) return;
+          // 헤지를 보내지 않았으면(한 요청뿐) 바로, 보냈으면 둘 다 끝났을 때 실패로 끝낸다.
+          if (controllers.length === 1 || settled === controllers.length) {
+            done = true;
+            if (timer) clearTimeout(timer);
+            reject(errors[0] ?? error);
+          }
+        },
+      );
+    };
+
+    send(0, call.timeoutMs);
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (done) return;
+      const remaining = deadline - clock();
+      if (remaining <= 0) return;
+      send(1, remaining);
+    }, hedgeMs);
+  });
 }
 
 /**
@@ -322,6 +401,11 @@ async function callWithRetry<I, O, R>(
   parse: (json: unknown) => R,
 ): Promise<R> {
   const clock = deps.clockMs ?? Date.now;
+  const hedgeMs = hedgeMsFor(task, deps);
+  if (hedgeMs > 0) {
+    stats.hedged = 0;
+    stats.hedgeWon = 0;
+  }
   let lastError: AiError = new AiError("AI_UNAVAILABLE");
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     stats.attempts = attempt;
@@ -330,7 +414,9 @@ async function callWithRetry<I, O, R>(
     try {
       let result;
       try {
-        result = await client.generate({ ...call, timeoutMs });
+        result = hedgeMs > 0
+          ? await generateHedged(client, { ...call, timeoutMs }, hedgeMs, deadline, clock, stats)
+          : await client.generate({ ...call, timeoutMs });
       } finally {
         stats.geminiCallMs = clock() - attemptStartedAt;
       }

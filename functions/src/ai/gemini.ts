@@ -23,6 +23,8 @@ export interface ModelCall extends ModelRequest {
   jsonSchema: unknown;
   /** 이번 시도에 쓸 시간. SDK 가 Google 쪽 마감으로도 보낸다. 게이트웨이가 남은 전체 시간으로 정한다. */
   timeoutMs: number;
+  /** 있으면 이 신호가 오면 호출을 취소한다(헤지에서 진 쪽). 없으면 제한 시간으로만 끝난다. */
+  abortSignal?: AbortSignal;
 }
 
 export interface ModelUsage {
@@ -59,6 +61,9 @@ export class GenAiModelClient implements ModelClient {
   async generate(call: ModelCall): Promise<ModelResult> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), call.timeoutMs);
+    const onAbort = () => controller.abort();
+    call.abortSignal?.addEventListener("abort", onAbort, { once: true });
+    if (call.abortSignal?.aborted) controller.abort();
     try {
       const response = await this.ai.models.generateContent(generateParams(call, controller.signal));
       const finishReason = response.candidates?.[0]?.finishReason;
@@ -80,6 +85,7 @@ export class GenAiModelClient implements ModelClient {
       throw classify(error, controller.signal.aborted);
     } finally {
       clearTimeout(timer);
+      call.abortSignal?.removeEventListener("abort", onAbort);
     }
   }
 }

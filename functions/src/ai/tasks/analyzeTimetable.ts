@@ -376,6 +376,8 @@ export const analyzeTimetableTask: AiTask<AnalyzeTimetableInput, AnalyzeTimetabl
     thinkingLevel: "LOW",
     mediaResolutionEnv: "ANALYZE_TIMETABLE_RESOLUTION",
     thinkingLevelEnv: "ANALYZE_TIMETABLE_THINKING",
+    // 실험용 헤지(작업 9): 기본 0 = 끔
+    hedgeMsEnv: "ANALYZE_TIMETABLE_HEDGE_MS",
   },
   authorize: async ({ imagePaths }, ctx, deps) => {
     checkPaths(imagePaths, ctx.uid);
