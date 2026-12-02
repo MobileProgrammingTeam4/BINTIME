@@ -80,3 +80,13 @@ expectedTime은 비교용이며 시간 결정권/UID가 아니다. 서버가 공
 - `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest` 성공, JVM 887개 통과(실패/오류 0).
 - 보이는 Pixel 10에서 Mock 클래스를 별도 프로세스로 실행: FilterProfileTagsDeviceTest 7개, ConfirmedTimetableDeviceTest 1개, RequestButtonDeviceTest 10개, 총 18개 통과. 앱 데이터를 지우거나 운영 Firebase를 호출하지 않았다.
 - `git diff --check` 및 스테이징 비밀정보 검사 통과. 로컬 통합 검증이며 원격 CI·운영 검색/두 계정 E2E·실제 FCM·병합/운영 배포 검증 결과와 구분한다. 병합/배포 일정·Freeze 예외는 팀 결정 대기다.
+
+## #172 호환 테스트 주소 및 최신 develop 반영 (2026-12-02)
+
+- develop `7b8d3e6`(#173 포함)을 충돌 없이 통합했다. #155 병합 `bcab600`과 #158 병합 `0fec084`는 이 브랜치와 origin/develop 양쪽의 선행 커밋임을 확인했다. PR 대상은 develop이다.
+- ConfirmedTimetableDeviceTest의 합성 계정 주소를 `remaining170@kookmin.ac.kr`로 바꾸고 인증 결과 UID 확인을 추가했다. #172의 국민대 전용 정책과 호환된다. #172 전체 코드는 이 브랜치에 병합하지 않았다.
+- 별도 로컬 Java 검사에서 #172의 실제 EmailVerificationState·MockAuthRepository·AuthRepository를 컴파일해 이전 주소 거절과 새 주소의 링크 인증 완료를 확인했다. 운영 Auth/메일은 호출하지 않았다.
+- Android assembleDebug/testDebugUnitTest/lintDebug/assembleDebugAndroidTest 성공, JVM 887개 통과. Pixel 10의 수정된 ConfirmedTimetableDeviceTest 1개 통과(표시·종료 후 제거·원본 공강 보존).
+- 새 Mock 화면 증거: [국민대 테스트 계정으로 확인한 확정 매칭 표시](./screenshots/MATCHING-170/confirmed-timetable-kmu.png). 촬영 시 오늘 공강은 지난 상태라 상단 카드는 다음 주 공강을 표시한다.
+- MainActivity의 최소 시간 값은 동일 Activity 안의 매칭 필터와 시간표 상태 카드가 공유하며 회전 시 저장·복원한다. 실제 검색·신청의 시간 판정은 서버가 수행한다. 이번에는 동작 오류가 확인되지 않은 상태 전달 구조를 별도 리팩터링하지 않는다.
+- 이번 추가 수정은 테스트·검증 문서이며 서버 기능 변경과 운영 배포는 없다. 새 커밋의 원격 CI는 푸시 후 별도로 확인한다.

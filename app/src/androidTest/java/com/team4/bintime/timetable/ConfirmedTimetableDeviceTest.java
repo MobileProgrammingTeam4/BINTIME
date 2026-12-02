@@ -43,9 +43,10 @@ public class ConfirmedTimetableDeviceTest {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         assertFalse(AuthRepositories.isFirebaseEnabled(context));
         MockAuthRepository auth = MockAuthRepository.shared();
-        String email = "remaining170@school.ac.kr";
+        String email = "remaining170@kookmin.ac.kr";
         auth.sendSignInLink(email, null); auth.verifySignInLink(email, auth.getIssuedLinkForDemo(), null);
         String uid = auth.getCurrentUid();
+        assertNotNull("시간표 테스트 계정의 이메일 링크 인증이 완료되어야 합니다", uid);
         LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
         Timetable timetable = new Timetable("fixture", uid, "2026-2");
         timetable.setFreeSlots(Collections.singletonList(new TimeSlot(today.getDayOfWeek().getValue(), 780, 1020)));
