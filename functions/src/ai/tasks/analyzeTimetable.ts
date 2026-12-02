@@ -58,6 +58,39 @@ const output = z
 export type AnalyzeTimetableInput = z.infer<typeof input>;
 export type AnalyzeTimetableOutput = z.infer<typeof output>;
 
+/** 틀린 수업을 빼고 나머지를 돌려줄 때 warnings 에 한 번 넣는 문장. */
+export const PARTIAL_COURSES_WARNING = "일부 수업을 읽지 못했습니다.";
+const MAX_COURSES = 60;
+const MAX_WARNINGS = 20;
+
+/** 수업 하나가 형식(스키마)과 규칙(시작 < 종료, 실제 이미지 번호)을 모두 지키는지. */
+function isValidCourse(raw: unknown, imageCount: number): boolean {
+  const parsed = course.safeParse(raw);
+  return parsed.success && parsed.data.startMinute < parsed.data.endMinute && parsed.data.sourceImageIndex < imageCount;
+}
+
+/** warnings 에 문장을 한 번만 넣는다. 이미 최대 개수면 마지막 하나를 바꾼다. warnings 가 배열이 아니면 그대로 둔다. */
+export function addWarningOnce(warnings: unknown, sentence: string): unknown {
+  if (!Array.isArray(warnings) || warnings.includes(sentence)) return warnings;
+  return [...warnings.slice(0, MAX_WARNINGS - 1), sentence];
+}
+
+/**
+ * 수업별 검사. 틀린 수업만 빼고, 하나라도 뺐으면 warnings 에 {@link PARTIAL_COURSES_WARNING} 을 한 번 넣는다.
+ * 원래 수업이 있었는데 남은 수업이 0개면 AI_INVALID_OUTPUT(재시도 대상). 원래 0개인 응답, 수업 60개 초과,
+ * 최상위 구조가 틀린 응답은 손대지 않고 그대로 돌려줘 output 스키마가 지금처럼 거부·통과시키게 한다.
+ */
+export function keepValidCourses(raw: unknown, imageCount: number): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const root = raw as Record<string, unknown>;
+  const list = root.courses;
+  if (!Array.isArray(list) || list.length === 0 || list.length > MAX_COURSES) return raw;
+  const valid = list.filter((c) => isValidCourse(c, imageCount));
+  if (valid.length === list.length) return raw;
+  if (valid.length === 0) throw new AiError("AI_INVALID_OUTPUT", "no valid course", { transient: true });
+  return { ...root, courses: valid, warnings: addWarningOnce(root.warnings, PARTIAL_COURSES_WARNING) };
+}
+
 /** 모델 지시. 이미지 안의 글자는 데이터로만 다룬다. 경로·UID 는 모델에 보내지 않는다. */
 export const PROMPT = [
   "너는 한국 대학교 시간표 이미지(학교 포털 캡처, 시간표 앱 화면, 표)에서 수업 블록만 뽑아 JSON 으로 돌려준다.",
@@ -174,6 +207,7 @@ export const analyzeTimetableTask: AiTask<AnalyzeTimetableInput, AnalyzeTimetabl
     if (deps.mode !== "live") return;
     imageCache.set(ctx, await readImages(imagePaths, ctx, deps));
   },
+  normalizeOutput: (raw, { imagePaths }) => keepValidCourses(raw, imagePaths.length),
   verify: (out, { imagePaths }) => {
     for (const c of out.courses) {
       if (c.startMinute >= c.endMinute || c.sourceImageIndex >= imagePaths.length) {

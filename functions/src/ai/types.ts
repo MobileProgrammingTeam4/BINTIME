@@ -77,6 +77,11 @@ export interface AiTask<I, O> {
   /** 스키마로 표현하기 어려운 규칙(중복, 허용 목록 등). 위반하면 AiError("AI_INVALID_OUTPUT") 를 던진다. */
   verify?: (output: O, input: I, deps: AiDeps) => O;
   /**
+   * live 응답(JSON)을 output 스키마 검사 전에 손본다. 예: analyzeTimetable 은 틀린 수업만 빼고 나머지를 살린다.
+   * 살릴 수 없으면 AiError("AI_INVALID_OUTPUT") 를 던진다(재시도 대상). 없으면 응답을 그대로 검사한다.
+   */
+  normalizeOutput?: (raw: unknown, input: I) => unknown;
+  /**
    * Gemini 응답 스키마(responseJsonSchema)에 실을 내용. 기본 "full" 은 output 스키마의 제약을 모두 보낸다.
    * "typesOnly" 는 숫자 범위·문자열 길이·배열 개수 같은 값 제약을 빼고 구조(타입·필수 필드·null 허용·추가 필드 금지)만 보낸다.
    * 큰 스키마에 제약이 많으면 Gemini 가 400 "too many states for serving" 으로 거부하므로, 그런 작업만 켠다.

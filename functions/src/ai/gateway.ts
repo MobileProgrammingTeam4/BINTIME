@@ -208,7 +208,7 @@ async function callModel<I, O>(task: AiTask<I, O>, input: I, ctx: AiContext, dep
       } catch {
         throw new AiError("AI_INVALID_OUTPUT", "not json", { transient: true });
       }
-      return checkOutput(task, json, input, deps);
+      return checkOutput(task, task.normalizeOutput ? task.normalizeOutput(json, input) : json, input, deps);
     } catch (error) {
       lastError = error instanceof AiError ? error : new AiError("INTERNAL", String(error));
       // 시간 초과(우리 타이머·Google 마감 504)는 transient 가 아니라 재시도하지 않는다.
