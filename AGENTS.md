@@ -186,7 +186,7 @@ userChatRooms/{uid}/{chatRoomId}
 | `reports` | 참여·작성 권한, 개인정보 최소 수집 |
 | 신고 계약 | `submitReport({targetUid, matchId|null, reasons, detail, alsoBlock})`만 저장. `reports/{reportId}`(신고자·대상 UID·matchId·사유·직접 입력 ≤500자·status·createdAt)는 일반 사용자 읽기·쓰기 모두 거부. 같은 신고자·대상·매칭당 1건(`ALREADY_REPORTED`). matchId가 있으면 두 사람이 참여자여야 함. 함께 차단은 BT-046 차단 서비스. #178: 처리는 서버 전용 도구로만 `status` `SUBMITTED`→`RESOLVED`/`DISMISSED`·`resolutionCode`·`resolvedAt`(완료 상태 변경 불가), 보관 정리는 처리 완료 1년 뒤 삭제·`SUBMITTED` 보존(기본 log, 운영 미활성). `accountDeletions`는 후기 `PARTNER_DELETED`·채팅 `assertNoDeletion`의 탈퇴 표시라 그 경로 보완 전까지 지우지 않음(`HOLD_DEPENDENTS`). 계약은 `docs/BT-051.md` |
 | `aiUsage` | BT-024 Gemini 게이트웨이의 사용자별 하루 호출 수(`uid`, `date`, `counts.{task}`, `lastCalledAtMs.{task}`, `total`, `updatedAt`). 날짜는 `Asia/Seoul`. **서버 전용**: Admin SDK만 쓰고 Rules는 앱 읽기·쓰기 모두 거부. 계약은 `docs/BT-024.md` |
-| `matchScores` | BT-028 AI 점수 캐시(`searcherUid`, `candidateUid`, `inputHash`, `score`, `reasons`, `suggestedActivity`, `expiresAt`, `updatedAt`). **서버 전용**: Rules에 규칙이 없어 앱 읽기·쓰기 모두 거부. 계약은 `docs/BT-028.md` |
+| `matchScores` | BT-028 AI 점수 캐시(`searcherUid`, `candidateUid`, `inputHash`, `score`, `reasons`, `suggestedActivity`, `expiresAt`, `updatedAt`; `expiresAt`은 Timestamp이며 Firestore TTL 대상, `firestore.indexes.json` `fieldOverrides`). **서버 전용**: Rules에 규칙이 없어 앱 읽기·쓰기 모두 거부. 계약은 `docs/BT-028.md` |
 
 시간 규칙:
 
