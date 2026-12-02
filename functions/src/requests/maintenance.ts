@@ -37,7 +37,7 @@ export function writeConflicts(tx: Transaction, plan: ConflictPlan, participants
     const expired = endsAt(row) <= now.getTime();
     const sent = participants.includes(row.fromUid);
     tx.update(doc.ref, { status: expired || sent ? "CANCELED" : "REJECTED",
-      terminalReason: expired ? "EXPIRED" : "MATCH_CONFLICT", updatedAt: Timestamp.fromDate(now) });
+      terminalReason: expired ? "EXPIRED" : "MATCH_CONFLICT", updatedAt: Timestamp.fromDate(now), terminalAt: Timestamp.fromDate(now) });
   }
   for (const guard of plan.guards) touchGuard(tx, guard);
 }
@@ -54,7 +54,7 @@ export class RequestMaintenance {
       const now = this.now();
       if (endsAt(row) > now.getTime()) return false;
       const guards = await Promise.all([row.fromUid, row.toUid].map(uid => tx.get(this.db.doc(`requestUserGuards/${uid}`))));
-      tx.update(doc.ref, { status: "CANCELED", terminalReason: "EXPIRED", updatedAt: Timestamp.fromDate(now) });
+      tx.update(doc.ref, { status: "CANCELED", terminalReason: "EXPIRED", updatedAt: Timestamp.fromDate(now), terminalAt: Timestamp.fromDate(now) });
       guards.forEach(g => touchGuard(tx, g));
       return true;
     });

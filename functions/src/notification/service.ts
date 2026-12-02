@@ -37,10 +37,10 @@ export class NotificationService {
       if (!job.exists || !["PENDING", "SENDING"].includes(job.get("status"))) return null;
       const now = this.now(), next = job.get("nextAttemptAt");
       const expiresAt = job.get("expiresAt");
-      if (expiresAt instanceof Timestamp && now.getTime() > expiresAt.toMillis()) { tx.update(ref, { status: "SKIPPED", nextAttemptAt: null }); return null; }
+      if (expiresAt instanceof Timestamp && now.getTime() > expiresAt.toMillis()) { tx.update(ref, { status: "SKIPPED", nextAttemptAt: null, terminalAt: Timestamp.fromDate(now) }); return null; }
       if (next instanceof Timestamp && next.toMillis() > now.getTime()) return null;
       const attempts = Number(job.get("attempts") || 0);
-      if (attempts >= 3) { tx.update(ref, { status: "FAILED", nextAttemptAt: null }); return { exhausted: true } as const; }
+      if (attempts >= 3) { tx.update(ref, { status: "FAILED", nextAttemptAt: null, terminalAt: Timestamp.fromDate(now) }); return { exhausted: true } as const; }
       tx.update(ref, { status: "SENDING", attempts: attempts + 1, nextAttemptAt: Timestamp.fromMillis(now.getTime() + 120_000) });
       return { uid: job.get("uid") as string, id: job.get("notificationId") as string, attempt: attempts + 1,
         expiresAt: expiresAt instanceof Timestamp ? expiresAt.toMillis() : null };
@@ -54,7 +54,10 @@ export class NotificationService {
     // 다른 전송기가 lease 만료 뒤 다시 잡았으면 덮어쓰지 않는다.
     const finish = (patch: Record<string, unknown>) => this.db.runTransaction(async tx => {
       const current = await tx.get(ref);
-      if (current.get("status") === "SENDING" && Number(current.get("attempts")) === claim.attempt) tx.update(ref, patch);
+      if (current.get("status") === "SENDING" && Number(current.get("attempts")) === claim.attempt) {
+        tx.update(ref, { ...patch, ...(["SENT", "FAILED", "SKIPPED"].includes(String(patch.status))
+          ? { terminalAt: Timestamp.fromDate(this.now()) } : {}) });
+      }
     });
     try {
       const [notice, preferences, devices] = await Promise.all([this.db.doc(`notifications/${claim.uid}/items/${claim.id}`).get(),
@@ -72,7 +75,8 @@ export class NotificationService {
         const [current, deletion, user] = await Promise.all([tx.get(ref),
           tx.get(this.db.doc(`accountDeletions/${claim.uid}`)), tx.get(this.db.doc(`users/${claim.uid}`))]);
         const mine = current.get("status") === "SENDING" && Number(current.get("attempts")) === claim.attempt;
-        if (mine && (deletion.exists || !user.exists)) tx.update(ref, { status: "SKIPPED", skipReason: "ACCOUNT_DELETED", nextAttemptAt: null });
+        if (mine && (deletion.exists || !user.exists)) tx.update(ref, { status: "SKIPPED", skipReason: "ACCOUNT_DELETED", nextAttemptAt: null,
+          terminalAt: Timestamp.fromDate(this.now()) });
         return mine && !deletion.exists && user.exists;
       });
       if (!live) return;

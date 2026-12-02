@@ -124,7 +124,8 @@ export class AccountDeletionService {
       const parties = [doc.get("fromUid"), doc.get("toUid")].filter((u): u is string => typeof u === "string" && !!u);
       // 요청 생성·수락(BT-031)과 같은 사용자 잠금 문서에서 경합하게 한다. 재신청 제한(cooldownUntil)은 만들지 않는다.
       await Promise.all(parties.map(u => tx.get(this.db.doc(`requestUserGuards/${u}`))));
-      tx.update(ref, { status, terminalReason: "ACCOUNT_DELETED", updatedAt: this.timestamp() });
+      const at = this.timestamp();
+      tx.update(ref, { status, terminalReason: "ACCOUNT_DELETED", updatedAt: at, terminalAt: at });
       for (const u of parties) tx.set(this.db.doc(`requestUserGuards/${u}`), { revision: FieldValue.increment(1) }, { merge: true });
       return true;
     });
@@ -325,7 +326,7 @@ export class AccountDeletionService {
         await this.db.runTransaction(async tx => {
           const current = await tx.get(job.ref);
           if (!OPEN_PUSH.includes(current.get("status"))) return;
-          tx.update(job.ref, { status: "SKIPPED", skipReason: "ACCOUNT_DELETED", nextAttemptAt: null });
+          tx.update(job.ref, { status: "SKIPPED", skipReason: "ACCOUNT_DELETED", nextAttemptAt: null, terminalAt: this.timestamp() });
         });
       }
       if (page.size < PAGE) return;

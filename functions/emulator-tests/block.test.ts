@@ -69,7 +69,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_DA
     expect((await db.doc(`users/${ME}/blockedUsers/${OTHER}`).get()).data())
       .toEqual({ blockedUid: OTHER, createdAt: Timestamp.fromMillis(NOW) });
     // 두 사람이 모두 읽는 요청 문서에는 일반 취소·거절과 똑같은 상태·사유만 남긴다(#129 리뷰 D·A: 차단 사실 비공개)
-    expect((await db.doc("matchRequests/sent").get()).data()).toMatchObject({ status: "CANCELED", terminalReason: "MANUAL_CANCEL", updatedAt: Timestamp.fromMillis(NOW) });
+    expect((await db.doc("matchRequests/sent").get()).data()).toMatchObject({ status: "CANCELED", terminalReason: "MANUAL_CANCEL", updatedAt: Timestamp.fromMillis(NOW), terminalAt: Timestamp.fromMillis(NOW) });
     expect((await db.doc("matchRequests/received").get()).data()).toMatchObject({ status: "REJECTED", terminalReason: "RECIPIENT_REJECTED" });
     const other = env.authenticatedContext(OTHER).firestore();
     const seen = (await assertSucceeds(getDoc(doc(other, "matchRequests/sent")))).data();
