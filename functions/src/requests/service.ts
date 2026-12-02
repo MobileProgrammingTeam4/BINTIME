@@ -17,10 +17,11 @@ export interface RequestRecord {
   createdAt: Timestamp;
   updatedAt: Timestamp;
   terminalReason?: string;
+  terminalAt?: Timestamp;
 }
 
 export function response(id: string, record: RequestRecord) {
-  const { candidateId: _candidateId, createdAt, updatedAt, ...snapshot } = record;
+  const { candidateId: _candidateId, terminalAt: _terminalAt, createdAt, updatedAt, ...snapshot } = record;
   return { id, ...snapshot, createdAtMillis: createdAt.toMillis(), updatedAtMillis: updatedAt.toMillis() };
 }
 
@@ -32,7 +33,10 @@ export class RequestService {
     const requestId = key(fromUid, input.clientRequestId);
     const ref = this.db.collection("matchRequests").doc(requestId);
     return this.db.runTransaction(async (tx) => {
-      const original = await tx.get(ref);
+      const [original, retired] = await Promise.all([tx.get(ref), tx.get(this.db.doc(`retiredMatchRequests/${requestId}`))]);
+      if (retired.exists) {
+        throw requestError("failed-precondition", "REQUEST_RETIRED", "보관 기간이 지난 요청이에요. 다시 검색해 새로 신청해주세요.");
+      }
       if (original.exists) {
         const record = original.data() as RequestRecord;
         if (record.fromUid !== fromUid || record.candidateId !== input.candidateId) {
@@ -101,9 +105,9 @@ export class RequestService {
       const now = this.now();
       const guards = await Promise.all([record.fromUid, record.toUid].map(id => tx.get(this.db.doc(`requestUserGuards/${id}`))));
       const expired = endsAt(record) <= now.getTime();
-      const canceled: RequestRecord = { ...record, status: "CANCELED", updatedAt: Timestamp.fromDate(now),
+      const canceled: RequestRecord = { ...record, status: "CANCELED", updatedAt: Timestamp.fromDate(now), terminalAt: Timestamp.fromDate(now),
         terminalReason: expired ? "EXPIRED" : "MANUAL_CANCEL" };
-      tx.update(ref, { status: canceled.status, updatedAt: canceled.updatedAt, terminalReason: canceled.terminalReason });
+      tx.update(ref, { status: canceled.status, updatedAt: canceled.updatedAt, terminalAt: canceled.terminalAt, terminalReason: canceled.terminalReason });
       this.touch(tx, record.fromUid, guards[0].get("revision"), expired ? {} : { cooldownUntil: Timestamp.fromMillis(now.getTime() + CANCEL_COOLDOWN_MS) });
       this.touch(tx, record.toUid, guards[1].get("revision"));
       return response(requestId, canceled);
@@ -164,8 +168,9 @@ export class RequestService {
         cleanup = await readConflicts(this.db, tx, input.requestId, [record.fromUid, record.toUid], record, Timestamp.fromDate(now));
       }
       const next: RequestRecord = { ...record, status: expired ? "CANCELED" : input.action,
-        updatedAt: Timestamp.fromDate(now), terminalReason: expired ? "EXPIRED" : input.action === "REJECTED" ? "RECIPIENT_REJECTED" : "ACCEPTED" };
-      tx.update(ref, { status: next.status, updatedAt: next.updatedAt, terminalReason: next.terminalReason });
+        updatedAt: Timestamp.fromDate(now), terminalAt: Timestamp.fromDate(now),
+        terminalReason: expired ? "EXPIRED" : input.action === "REJECTED" ? "RECIPIENT_REJECTED" : "ACCEPTED" };
+      tx.update(ref, { status: next.status, updatedAt: next.updatedAt, terminalAt: next.terminalAt, terminalReason: next.terminalReason });
       if (next.status === "ACCEPTED") {
         tx.create(this.db.doc(`matches/${input.requestId}`), {
           requestId: input.requestId, participantUids: [record.fromUid, record.toUid], purpose: record.purpose,
