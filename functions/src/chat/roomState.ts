@@ -3,7 +3,7 @@ import { Timestamp, type Firestore } from "firebase-admin/firestore";
 import type { Database } from "firebase-admin/database";
 import { ChatLeaveService } from "./leave";
 import { chatPairKey } from "./pair";
-import { ChatRoomPurgeService } from "./purge";
+import { ChatRoomPurgeService, PURGE_RETRY_DEADLINE_MILLIS } from "./purge";
 import { logger } from "firebase-functions";
 
 /** Durable mirror of match aggregation. Never changes members, messages, hidden or write permission.
@@ -64,6 +64,7 @@ export class RoomStateService {
   }
 
   async retryBatch(): Promise<void> {
+    const startedAt = Date.now();
     const jobs = await this.db.collection("roomStateJobs").where("status", "in", ["PENDING", "RUNNING"])
       .where("nextAttemptAt", "<=", Timestamp.fromDate(this.now())).limit(20).get();
     for (const job of jobs.docs) {
@@ -74,7 +75,8 @@ export class RoomStateService {
     try { await new ChatLeaveService(this.db, this.rtdb, this.now).retryBatch(); }
     catch { logger.warn("chat_leave_retry_batch_failed"); }
     // #175: 둘 다 나간 방 30일 보관 후 정리. 정각에만 돌고 기본은 로그 모드(CHAT_PURGE_MODE). 실패해도 종료 처리를 막지 않는다.
-    try { await new ChatRoomPurgeService(this.db, this.rtdb, this.now).runIfDue(); }
+    // 앞의 복구가 오래 걸렸으면 그만큼 정리 시간을 줄인다(방 시작 전마다 남은 시간 확인, #181).
+    try { await new ChatRoomPurgeService(this.db, this.rtdb, this.now).runIfDue(startedAt + PURGE_RETRY_DEADLINE_MILLIS); }
     catch { logger.warn("chat_purge_batch_failed"); }
   }
 }

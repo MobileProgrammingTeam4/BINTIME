@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Database } from "firebase-admin/database";
-import { FieldValue, Timestamp, type DocumentSnapshot, type Firestore, type QuerySnapshot } from "firebase-admin/firestore";
+import { FieldPath, FieldValue, Timestamp, type DocumentSnapshot, type Firestore, type QuerySnapshot } from "firebase-admin/firestore";
 import { logger } from "firebase-functions";
 import { reportKey } from "../safety/report";
 import { leaveJobId } from "./leave";
@@ -18,13 +18,22 @@ import { leaveJobId } from "./leave";
  *   ③ Firestore 트랜잭션에서 링크·나가기 작업·방 상태 작업 삭제, chatPairs.roomId 정리, 잠금 해제.
  *   ③이 실패해도 다음 실행이 purgeStartedAt 과 남은 메시지 유무로 이어서 끝낸다.
  * - 로그에는 UID·메시지 본문을 남기지 않고 방 키(해시)만 남긴다.
+ * - 시간: 방 하나를 시작하기 전마다 남은 시간을 확인하고, 방 하나를 끝낼 여유가 없으면 멈춘다(#181 D 리뷰).
+ *   진행 중인 방의 쓰기를 남겨 두고 먼저 돌아오지 않는다(Promise.race 미사용).
+ * - 이어 보기: 멈춘 위치(updatedAt·방 키)를 서버 전용 chatPurgeState/cursor 문서 1개에 남겨 다음 실행이 이어서 본다.
+ *   끝까지 보면 위치를 지워 처음부터 다시 본다. log 모드도 채팅 데이터는 바꾸지 않고 이 문서만 쓴다(#181 D 리뷰).
  */
 export const PURGE_AFTER_MILLIS = 30 * 24 * 60 * 60 * 1000;
 export const PURGE_BATCH_LIMIT = 10;
 export const PURGE_LEASE_MILLIS = 120_000;
-/** 한 번 실행에서 후보를 훑는 시간 상한. maintainMatches 실행 시간(60초) 안에서 매칭 자동 종료와 나눠 쓴다. */
-export const PURGE_TIME_BUDGET_MILLIS = 20_000;
-const PAGE_SIZE = 50;
+/** 한 번 실행에서 정리에 쓰는 시간 상한. maintainMatches 실행 시간(60초) 안에서 매칭 자동 종료·상태/나가기 복구와 나눠 쓴다. */
+export const PURGE_TIME_BUDGET_MILLIS = 12_000;
+/** 방 하나(또는 페이지 조회 하나)를 시작하려면 남아 있어야 하는 시간. 삭제는 트랜잭션 2번과 RTDB 쓰기가 있어 더 길게 잡는다. */
+export const PURGE_ROOM_RESERVE_MILLIS = { log: 3_000, delete: 6_000 } as const;
+/** RoomStateService.retryBatch 시작부터 정리가 끝나야 하는 시각까지. 앞의 상태/나가기 복구가 오래 걸리면 정리 시간이 그만큼 준다. */
+export const PURGE_RETRY_DEADLINE_MILLIS = 35_000;
+export const PURGE_CURSOR_DOC = "chatPurgeState/cursor";
+const PAGE_SIZE = 20;
 const KEY = /^[a-f0-9]{64}$/;
 
 export type PurgeMode = "log" | "delete" | "off";
@@ -95,70 +104,123 @@ export interface PurgeBatchResult {
   skipped: Record<string, SkipReason>;
   deleted: string[];
   failed: string[];
+  /** 끝까지 봤으면 true(다음 실행은 처음부터). false 면 멈춘 위치에서 이어 본다. */
+  reachedEnd: boolean;
+  /** 시간이 모자라 멈췄으면 true */
+  outOfTime: boolean;
 }
+
+interface Cursor { updatedAt: Timestamp; roomId: string }
 
 const millis = (value: unknown) => value instanceof Timestamp ? value.toMillis() : null;
 
 export class ChatRoomPurgeService {
   constructor(private readonly db: Firestore, private readonly rtdb: Database,
     private readonly now: () => Date = () => new Date(),
-    private readonly mode: PurgeMode = parsePurgeMode(process.env.CHAT_PURGE_MODE)) {}
+    private readonly mode: PurgeMode = parsePurgeMode(process.env.CHAT_PURGE_MODE),
+    /** 실행 시간 측정용 시계(밀리초). 테스트에서 바꾼다. 판정 기준 시각은 now 를 쓴다. */
+    private readonly clock: () => number = () => Date.now()) {}
 
-  /** 스케줄러 진입점: 정각이 아니거나 off 면 아무것도 하지 않는다. */
-  async runIfDue(): Promise<PurgeBatchResult> {
+  /** 스케줄러 진입점: 정각이 아니거나 off 면 아무것도 하지 않는다. deadlineMs 는 clock 기준 마감 시각. */
+  async runIfDue(deadlineMs?: number): Promise<PurgeBatchResult> {
     if (this.mode === "off" || !isPurgeMinute(this.now())) return this.empty(false);
-    return this.runBatch();
+    return this.runBatch(deadlineMs);
   }
 
-  async runBatch(): Promise<PurgeBatchResult> {
+  async runBatch(deadlineMs?: number): Promise<PurgeBatchResult> {
     const result = this.empty(true);
     if (this.mode === "off") return { ...result, ran: false };
-    const started = Date.now();
+    const stopAt = Math.min(this.clock() + PURGE_TIME_BUDGET_MILLIS, deadlineMs ?? Number.POSITIVE_INFINITY);
+    const reserve = PURGE_ROOM_RESERVE_MILLIS[this.mode];
+    const enoughTime = () => stopAt - this.clock() >= reserve;
     const cutoff = Timestamp.fromMillis(this.now().getTime() - PURGE_AFTER_MILLIS);
-    let last: DocumentSnapshot | undefined;
-    // 건너뛴 방(신고 등)이 앞에 쌓여도 뒤의 방을 볼 수 있게 시간 상한 안에서 페이지를 넘긴다.
-    while (result.candidates.length < PURGE_BATCH_LIMIT && Date.now() - started < PURGE_TIME_BUDGET_MILLIS) {
+    const saved = await this.readCursor();
+    let position = saved.cursor;
+    let moved = false;
+    // 건너뛴 방(신고 등)이 앞에 쌓여도 뒤의 방을 볼 수 있게, 멈춘 위치에서 이어서 페이지를 넘긴다.
+    scan: while (result.candidates.length < PURGE_BATCH_LIMIT) {
+      if (!enoughTime()) { result.outOfTime = true; break; }
       let query = this.db.collection("chatRoomLinks").where("participantUids", "==", []).where("updatedAt", "<=", cutoff)
-        .orderBy("updatedAt").limit(PAGE_SIZE);
-      if (last) query = query.startAfter(last);
+        .orderBy("updatedAt").orderBy(FieldPath.documentId()).limit(PAGE_SIZE);
+      if (position) query = query.startAfter(position.updatedAt, position.roomId);
       const page: QuerySnapshot = await query.get();
       for (const link of page.docs) {
-        if (result.candidates.length >= PURGE_BATCH_LIMIT) break;
-        try {
-          const facts = await this.facts(link.id, link);
-          const verdict = judgeRoom(facts, this.now().getTime());
-          if (!verdict.ok) {
-            result.skipped[link.id] = verdict.reason;
-            logger.info("chat_purge_skipped", { roomId: link.id, reason: verdict.reason, mode: this.mode });
-            continue;
-          }
-          result.candidates.push(link.id);
-          logger.info("chat_purge_candidate", { roomId: link.id, mode: this.mode, resume: verdict.resume,
-            ageDays: Math.floor((this.now().getTime() - verdict.referenceMs) / 86_400_000), matchCount: facts.matches.length });
-          if (this.mode !== "delete") continue;
-          const outcome = await this.purge(link.id, facts);
-          if (outcome === true) {
-            result.deleted.push(link.id);
-            logger.info("chat_purge_done", { roomId: link.id });
-          } else {
-            result.skipped[link.id] = outcome;
-            logger.info("chat_purge_skipped", { roomId: link.id, reason: outcome, mode: this.mode, stage: "transaction" });
-          }
-        } catch (error) {
-          result.failed.push(link.id);
-          logger.warn("chat_purge_failed", { roomId: link.id, error: error instanceof Error ? error.name : "unknown" });
-        }
+        if (result.candidates.length >= PURGE_BATCH_LIMIT) break scan;
+        // 방 하나를 끝낼 시간이 없으면 시작하지 않는다. 이 방은 다음 실행이 이 위치부터 다시 본다.
+        if (!enoughTime()) { result.outOfTime = true; break scan; }
+        position = { updatedAt: link.get("updatedAt") as Timestamp, roomId: link.id };
+        moved = true;
+        await this.examine(link, result);
       }
-      if (page.size < PAGE_SIZE) break;
-      last = page.docs[page.docs.length - 1];
+      if (page.size < PAGE_SIZE) { result.reachedEnd = true; break; }
     }
+    await this.saveCursor(result.reachedEnd ? null : position, saved.exists, moved);
     logger.info("chat_purge_batch", { mode: this.mode, candidates: result.candidates.length,
-      skipped: Object.keys(result.skipped).length, deleted: result.deleted.length, failed: result.failed.length });
+      skipped: Object.keys(result.skipped).length, deleted: result.deleted.length, failed: result.failed.length,
+      reachedEnd: result.reachedEnd, outOfTime: result.outOfTime, resumed: saved.cursor !== null });
     return result;
   }
 
+  /** 방 하나를 판정하고, delete 모드면 지운다. 오류는 이 방만 실패로 남긴다. */
+  private async examine(link: DocumentSnapshot, result: PurgeBatchResult): Promise<void> {
+    try {
+      const facts = await this.facts(link.id, link);
+      const verdict = judgeRoom(facts, this.now().getTime());
+      if (!verdict.ok) {
+        result.skipped[link.id] = verdict.reason;
+        logger.info("chat_purge_skipped", { roomId: link.id, reason: verdict.reason, mode: this.mode });
+        return;
+      }
+      result.candidates.push(link.id);
+      logger.info("chat_purge_candidate", { roomId: link.id, mode: this.mode, resume: verdict.resume,
+        ageDays: Math.floor((this.now().getTime() - verdict.referenceMs) / 86_400_000), matchCount: facts.matches.length });
+      if (this.mode !== "delete") return;
+      const outcome = await this.purge(link.id, facts);
+      if (outcome === true) {
+        result.deleted.push(link.id);
+        logger.info("chat_purge_done", { roomId: link.id });
+      } else {
+        result.skipped[link.id] = outcome;
+        logger.info("chat_purge_skipped", { roomId: link.id, reason: outcome, mode: this.mode, stage: "transaction" });
+      }
+    } catch (error) {
+      result.failed.push(link.id);
+      logger.warn("chat_purge_failed", { roomId: link.id, error: error instanceof Error ? error.name : "unknown" });
+    }
+  }
+
+  /** 지난 실행이 멈춘 위치. 문서가 없거나 값이 깨졌으면 처음부터 본다. */
+  private async readCursor(): Promise<{ cursor: Cursor | null; exists: boolean }> {
+    try {
+      const doc = await this.db.doc(PURGE_CURSOR_DOC).get();
+      const updatedAt = doc.get("updatedAt"), roomId = doc.get("roomId");
+      const cursor = updatedAt instanceof Timestamp && typeof roomId === "string" && roomId.length > 0 && !roomId.includes("/")
+        ? { updatedAt, roomId } : null;
+      return { cursor, exists: doc.exists };
+    } catch {
+      logger.warn("chat_purge_cursor_read_failed");
+      return { cursor: null, exists: false };
+    }
+  }
+
+  /**
+   * 이번에 마지막으로 본 방 위치를 남긴다(끝까지 봤으면 지운다). 채팅 데이터가 아니라 이 문서 하나만 쓴다.
+   * 실패해도 정리 결과에는 영향이 없고, 다음 실행이 앞 위치부터 다시 볼 뿐이다.
+   */
+  private async saveCursor(cursor: Cursor | null, existed: boolean, moved: boolean): Promise<void> {
+    try {
+      if (cursor === null) {
+        if (existed) await this.db.doc(PURGE_CURSOR_DOC).delete();
+      } else if (moved) {
+        await this.db.doc(PURGE_CURSOR_DOC).set({ updatedAt: cursor.updatedAt, roomId: cursor.roomId, savedAt: Timestamp.fromDate(this.now()) });
+      }
+    } catch {
+      logger.warn("chat_purge_cursor_save_failed");
+    }
+  }
+
   private empty(ran: boolean): PurgeBatchResult {
-    return { mode: this.mode, ran, candidates: [], skipped: {}, deleted: [], failed: [] };
+    return { mode: this.mode, ran, candidates: [], skipped: {}, deleted: [], failed: [], reachedEnd: false, outOfTime: false };
   }
 
   /** 판정용 사실을 읽는다(트랜잭션 밖). RTDB 값은 ①의 트랜잭션에서도 그대로 쓴다. */
