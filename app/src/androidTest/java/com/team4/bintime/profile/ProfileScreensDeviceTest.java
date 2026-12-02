@@ -82,7 +82,7 @@ public class ProfileScreensDeviceTest {
                 rotate(s, orientation);
                 s.onActivity(a -> {
                     EditText email = a.findViewById(R.id.etEmail);
-                    assertEquals("학교 이메일을 입력해 주세요", email.getHint().toString());
+                    assertEquals("국민대학교 이메일(@kookmin.ac.kr)", email.getHint().toString());
                     email.setText("very.long.student.address.for.testing@kookmin.ac.kr");
                     email.requestFocus();
                     a.getSystemService(android.view.inputmethod.InputMethodManager.class)
