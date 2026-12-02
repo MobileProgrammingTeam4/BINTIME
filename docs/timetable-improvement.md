@@ -9,7 +9,7 @@
 
 | 작업 | 내용 |
 |---|---|
-| 1 | 같은 선택으로 다시 분석할 때 저장된 인식 결과에 수업이 0개면 검수를 열지 않고 이미 올린 이미지로 인식만 다시 한다(`TimetableUploadController.analyze`). 수업이 1개 이상이면 지금처럼 저장된 결과로 검수를 연다. |
+| 1 | 같은 선택으로 다시 분석할 때 저장된 인식 결과에 수업이 0개면 검수를 열지 않고 이미 올린 이미지로 인식만 다시 한다(`TimetableUploadController.analyze`). 수업이 1개 이상이면 지금처럼 저장된 결과로 검수를 연다. 빈 결과는 검수를 마쳐도 이미지를 지우지 않는다(`onReviewFinished`). |
 | 2 | 인식 중 진행 표시 아래에 "분석에 보통 10~30초 걸려요. 잠시만 기다려 주세요." 안내를 보인다(`timetable_upload_wait_hint`). |
 | 3 | 이미지 업로드가 실패한 상태에서도 "직접 입력하기"를 보인다. 업로드 중에는 숨긴다(`RecognitionMessages.showsManualInput`). |
 | 12 | Storage 업로드를 한 장씩이 아니라 최대 3장씩 동시에 올린다(`FirebaseTimetableImageRepository`). 한 장이라도 실패하면 진행 중인 업로드를 취소하고 묶음 전체를 실패로 알린 뒤 시작한 경로를 지운다. 경로 목록은 선택 순서와 같다. |

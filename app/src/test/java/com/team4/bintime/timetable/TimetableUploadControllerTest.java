@@ -572,6 +572,40 @@ public class TimetableUploadControllerTest {
     }
 
     @Test
+    public void emptyResult_reviewFinished_keepsImages_andAnalyzeRecognizesAgainWithoutInternal() {
+        // 실제 앱 순서: 빈 결과 → 검수 화면 자동 열림(takeRecognition) → 뒤로(onReviewFinished) → 다시 분석.
+        AsyncRecognizer async = new AsyncRecognizer();
+        TimetableUploadController<String> c = uploadedWithEmptyResult(async);
+        c.onReviewFinished();
+        assertTrue(deletes.isEmpty());
+        assertEquals(2, c.uploadedPaths().size());
+
+        assertEquals(TimetableUploadController.AnalyzeResult.RECOGNIZING, c.analyze());
+        assertEquals(2, async.callbacks.size());
+        assertTrue(last().recognizing);
+        assertNull(last().recognitionFailure);
+    }
+
+    @Test
+    public void resultWithCourses_reviewFinished_deletesImagesLikeBefore() {
+        AsyncRecognizer async = new AsyncRecognizer();
+        TimetableUploadController<String> c = asyncController(async);
+        c.select(Arrays.asList("a", "b"));
+        runBackground();
+        c.analyze();
+        runBackground();
+        async.callbacks.get(0).onSuccess(new RecognitionResult(
+                Collections.singletonList(new RecognizedCourse("테스트 수업", 1, 540, 630, null, null, 0.9, 0)),
+                Collections.emptyList(), 0, 2));
+        assertNotNull(c.takeRecognition());
+
+        c.onReviewFinished();
+        assertEquals(1, deletes.size());
+        assertTrue(deletes.get(0).startsWith("batch:"));
+        assertTrue(c.uploadedPaths().isEmpty());
+    }
+
+    @Test
     public void resultWithCourses_analyzeAgain_opensReviewWithoutCall() {
         AsyncRecognizer async = new AsyncRecognizer();
         TimetableUploadController<String> c = asyncController(async);

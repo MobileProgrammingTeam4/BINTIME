@@ -218,6 +218,10 @@ final class TimetableUploadController<K> {
      */
     void onReviewFinished() {
         if (recognition == null || recognizing) return;
+        // 수업이 0개인 결과는 다시 분석할 때 같은 이미지로 인식만 다시 하므로(analyze) 이미지를 남긴다.
+        // 지우면 경로가 없어 재인식이 INTERNAL 로 막힌다. 남은 이미지는 선택 변경·화면 종료 때 discard 가 지우고,
+        // 그래도 남으면 버킷 Lifecycle(1일)이 정리한다.
+        if (recognition.courses.isEmpty()) return;
         uploader.deleteUploadedBatch();
     }
 
