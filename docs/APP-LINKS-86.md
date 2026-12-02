@@ -23,7 +23,7 @@ Android는 `autoVerify` 도메인의 `/.well-known/assetlinks.json`을 받아 �
 
 | 파일 | 내용 |
 |---|---|
-| `hosting/.well-known/assetlinks.json` | 패키지 `com.team4.bintime`, 콘솔에 등록된 SHA-256 4개(대문자·콜론 형식) |
+| `hosting/.well-known/assetlinks.json` | 패키지 `com.team4.bintime`, debug SHA-256 5개(콘솔 등록 4개 + 콘솔 미등록 1개, 3장 참고. 대문자·콜론 형식) |
 | `firebase.json` | `hosting.public = "hosting"`, assetlinks에 `Content-Type: application/json` 헤더. 기본 `ignore("**/.*")`를 쓰지 않는다(쓰면 `.well-known`이 빠짐) |
 | `functions/test/appLinks.test.ts` | firebase.json·assetlinks·Manifest·패키지가 서로 맞는지 검사 |
 
@@ -41,9 +41,17 @@ SHA-256 지문은 인증서의 공개 값이라 저장소에 둬도 된다. **�
 
 **삭제**: 콘솔과 assetlinks 양쪽에서 지운다. 한쪽만 지우면 로그인(콘솔)과 링크 복귀(assetlinks) 중 하나만 동작한다.
 
-**현재 목록**: 콘솔 SHA-256 4개를 그대로 옮겼다. 팀원은 5명이므로 각자 `signingReport`의 SHA-256이 목록에 있는지 확인하고, 없으면 위 절차로 추가한다.
+**현재 목록 (개발 기간, debug 5개)**: 콘솔에 등록된 SHA-256 4개와, #174 리뷰에서 유빈님(D)이 알려 준 debug SHA-256(`88:03:…:DA:10`) 1개.
+- `88:03:…:DA:10`은 2026-12-02 기준 **Firebase 콘솔에 등록돼 있지 않다.** 관리자가 SHA-1·SHA-256을 콘솔에 등록해야 그 PC 빌드의 로그인이 정상 동작한다(assetlinks만으로는 링크 복귀만 된다).
+- 다른 팀원도 `./gradlew signingReport`의 SHA-256이 목록에 있는지 확인하고, 없으면 위 절차로 추가한다.
 
-**release 인증서**: 서명 방식(직접 서명 / 원스토어 관리 서명)이 정해지면 **실제 설치되는 앱의 인증서** SHA-256을 추가한다(#138 1·2장). 업로드 키만 넣고 끝내지 않는다. 출시본에 debug 지문을 남길지는 SM이 정한다. 남기면 그 debug 키가 있는 PC의 빌드도 로그인 링크를 받을 수 있다.
+**출시본 (SM 결정, #174 리뷰 2026-12-02)**: 원스토어 제출 release의 `assetlinks.json`에는 **실제 설치되는 release 인증서 지문만** 남기고 debug 지문은 모두 뺀다.
+- 이유: debug 키스토어는 기본 암호가 공개된 값이라, 팀원 PC 하나에서 키스토어가 새면 그 서명으로 만든 앱이 로그인 링크(oobCode)를 받아 갈 수 있다.
+- 시점: release 인증서가 확정되는 #138 단계에서 "release 지문 추가 + debug 지문 제거"를 **한 PR**로 처리한다. 서명 방식(직접 서명 / 원스토어 관리 서명)에 따라 업로드 키가 아니라 **실제 설치되는 앱의 인증서**를 넣는다.
+- 제거 뒤 개발 기기: debug 빌드는 자동 연결이 안 되므로 **수동 연결**로 테스트한다.
+  `adb shell pm set-app-links-user-selection --user 0 --package com.team4.bintime true bintime-mobile.firebaseapp.com`
+  이 결과는 수동 연결로 기록하고, 자동 확인(`verified`)은 release 빌드로만 확인한다.
+- Firebase 콘솔의 debug SHA 등록은 로그인 자체(개발 빌드)에 필요하므로 그대로 두되, 정리 여부는 관리자와 정한다.
 
 ## 4. 게시 (관리자 승인 필요)
 
