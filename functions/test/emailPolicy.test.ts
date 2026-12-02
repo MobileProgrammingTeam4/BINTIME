@@ -2,23 +2,30 @@ import { describe, expect, it } from "vitest";
 import { checkSchoolEmail, isAllowedSchoolEmail, parseAllowedEmailSuffixes } from "../src/ai/emailPolicy";
 
 const SUFFIXES = parseAllowedEmailSuffixes(".ac.kr,.edu");
+/** 운영 값(국민대 한정, 2026-12-02 SM 결정): 정확히 같은 도메인만. */
+const KOOKMIN = parseAllowedEmailSuffixes("kookmin.ac.kr");
 
 describe("parseAllowedEmailSuffixes", () => {
   it("쉼표로 나누고 공백·대소문자를 정리한다", () => {
     expect(parseAllowedEmailSuffixes(" .AC.KR , .Edu ,, ")).toEqual([".ac.kr", ".edu"]);
   });
 
-  it("점이 없으면 붙여 'evilac.kr' 같은 도메인이 통과하지 않게 한다", () => {
+  it("점이 없는 항목은 정확한 도메인으로 두어 'evilac.kr' 같은 도메인이 통과하지 않게 한다", () => {
     const suffixes = parseAllowedEmailSuffixes("ac.kr");
-    expect(suffixes).toEqual([".ac.kr"]);
+    expect(suffixes).toEqual(["ac.kr"]);
     expect(isAllowedSchoolEmail("a@evilac.kr", suffixes)).toBe(false);
+    expect(isAllowedSchoolEmail("a@x.ac.kr", suffixes)).toBe(false);
+  });
+
+  it("정확한 도메인과 접미사 항목을 섞어 쓸 수 있다", () => {
+    expect(parseAllowedEmailSuffixes(" Kookmin.AC.KR , .edu ")).toEqual(["kookmin.ac.kr", ".edu"]);
   });
 
   it("비어 있거나 형식이 잘못되면 빈 목록", () => {
     expect(parseAllowedEmailSuffixes(undefined)).toEqual([]);
     expect(parseAllowedEmailSuffixes("")).toEqual([]);
     expect(parseAllowedEmailSuffixes(" , ")).toEqual([]);
-    expect(parseAllowedEmailSuffixes(".,..,.a..b,@x.com")).toEqual([]);
+    expect(parseAllowedEmailSuffixes(".,..,.a..b,@x.com,a.,-")).toEqual([]);
   });
 });
 
@@ -82,5 +89,31 @@ describe("checkSchoolEmail", () => {
     expect(checkSchoolEmail({ email: "s@kookmin.ac.kr.evil.com", email_verified: true }, SUFFIXES)).toBe(
       "EMAIL_DOMAIN_NOT_ALLOWED",
     );
+  });
+});
+
+describe("국민대 한정(ALLOWED_EMAIL_SUFFIXES=kookmin.ac.kr)", () => {
+  it.each(["student@kookmin.ac.kr", "Student@Kookmin.AC.KR", " a.b+tag_1%x-y@kookmin.ac.kr "])("허용: %s", (email) => {
+    expect(isAllowedSchoolEmail(email, KOOKMIN)).toBe(true);
+  });
+
+  it.each([
+    "student@cs.kookmin.ac.kr", // 하위 도메인
+    "student@mail.kookmin.ac.kr",
+    "student@evilkookmin.ac.kr",
+    "student@kookmin.ac.kr.evil.com",
+    "kookmin.ac.kr@evil.com",
+    "student@school.ac.kr", // 다른 학교
+    "student@snu.ac.kr",
+    "student@mit.edu",
+    "student@ac.kr",
+    "student@gmail.com",
+  ])("거부: %s", (email) => {
+    expect(isAllowedSchoolEmail(email, KOOKMIN)).toBe(false);
+  });
+
+  it("다른 학교의 인증된 이메일은 EMAIL_DOMAIN_NOT_ALLOWED", () => {
+    expect(checkSchoolEmail({ email: "s@kookmin.ac.kr", email_verified: true }, KOOKMIN)).toBeNull();
+    expect(checkSchoolEmail({ email: "s@snu.ac.kr", email_verified: true }, KOOKMIN)).toBe("EMAIL_DOMAIN_NOT_ALLOWED");
   });
 });

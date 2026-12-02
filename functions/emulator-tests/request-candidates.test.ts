@@ -86,10 +86,10 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("BT-017 → BT-019 실제 
     await db.doc("publicProfiles/receiver").delete();
     await expect(service.create("sender", input())).rejects.toMatchObject({ details: { reason: "INVALID_CANDIDATE" } });
   });
-  it.each(["sender", "receiver"])("%s의 기존 ACTIVE 매칭과 겹치면 거절한다", async uid => {
+  it.each(["sender", "receiver"])("%s의 ACTIVE 시간을 뺀 나머지가 60분 미만이면 적격 후보가 아니다", async uid => {
     await db.doc("matches/existing").set({ participantUids: [uid, "third"], status: "ACTIVE",
       meetingDate: "2026-11-12", startMinute: 630, endMinute: 720 });
-    await expect(service.create("sender", input())).rejects.toMatchObject({ details: { reason: "MATCH_CONFLICT" } });
+    await expect(service.create("sender", input())).rejects.toMatchObject({ details: { reason: "INVALID_CANDIDATE" } });
     expect((await db.collection("matchRequests").get()).empty).toBe(true);
   });
   it("종료·다른 날짜·끝=시작 경계의 매칭은 충돌하지 않는다", async () => {
@@ -105,14 +105,14 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("BT-017 → BT-019 실제 
     expect((await db.collection("matchRequests").get()).size).toBe(1);
   });
   it("합친 Rules에서 프로필·시간표·공강·설정 권한을 보존하고 서버 전용 경로를 차단한다", async () => {
-    const client = env.authenticatedContext("sender", { email: "test@school.ac.kr", email_verified: true }).firestore();
-    const peer = env.authenticatedContext("receiver", { email: "peer@school.ac.kr", email_verified: true }).firestore();
+    const client = env.authenticatedContext("sender", { email: "test@kookmin.ac.kr", email_verified: true }).firestore();
+    const peer = env.authenticatedContext("receiver", { email: "peer@kookmin.ac.kr", email_verified: true }).firestore();
     const profile = { uid: "sender", nickname: "test", department: "software" };
-    await assertSucceeds(setDoc(doc(client, "users/sender"), { ...profile, email: "test@school.ac.kr", profileCompleted: true }));
+    await assertSucceeds(setDoc(doc(client, "users/sender"), { ...profile, email: "test@kookmin.ac.kr", profileCompleted: true }));
     await assertSucceeds(setDoc(doc(client, "publicProfiles/sender"), profile));
     await assertSucceeds(getDoc(doc(peer, "publicProfiles/sender")));
     await assertFails(getDoc(doc(peer, "users/sender")));
-    await assertFails(setDoc(doc(client, "publicProfiles/sender"), { ...profile, email: "test@school.ac.kr" }));
+    await assertFails(setDoc(doc(client, "publicProfiles/sender"), { ...profile, email: "test@kookmin.ac.kr" }));
     await assertSucceeds(setDoc(doc(client, "timetables/sender"), { uid: "sender", revision: 1, freeCells: cells, updatedAt: serverTimestamp() }));
     await assertSucceeds(setDoc(doc(client, "availability/sender"), { sourceRevision: 1, slots: [slot], updatedAt: serverTimestamp() }));
     await assertSucceeds(setDoc(doc(client, "matchSettings/sender"), { isMatching: true, minOverlapMinutes: 60, purposes: [], preferredTags: [], updatedAt: serverTimestamp() }));
@@ -134,8 +134,8 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("BT-017 → BT-019 실제 
     expect(await Promise.all(pending)).toEqual([created.id, created.id]);
     await db.doc("availability/sender").update({ sourceRevision: 999 });
     const canceled = waitBoth("CANCELED");
-    const callable = cancelRequestCallable(() => service, () => [".ac.kr"]);
-    const result = await callable.run({ auth: { uid: "sender", token: { email: "test@school.ac.kr", email_verified: true } }, data: { requestId: created.id } } as never);
+    const callable = cancelRequestCallable(() => service, () => ["kookmin.ac.kr"]);
+    const result = await callable.run({ auth: { uid: "sender", token: { email: "test@kookmin.ac.kr", email_verified: true } }, data: { requestId: created.id } } as never);
     expect(await Promise.all(canceled)).toEqual([created.id, created.id]);
     expect(result).toMatchObject({ status: "CANCELED", fromUid: "sender", toUid: "receiver", purpose: created.purpose,
       meetingDate: created.meetingDate, startMinute: created.startMinute, endMinute: created.endMinute, overlapMinutes: created.overlapMinutes });

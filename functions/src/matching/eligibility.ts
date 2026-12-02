@@ -98,14 +98,30 @@ export interface Window {
   endMinute: number;
 }
 
+export interface BusyWindow { meetingDate: string; startMinute: number; endMinute: number }
+
+/** Date-specific subtraction: never writes weekly source slots or rounds an appointment to grid cells. */
+export function remainingSlots(slots: Slot[], date: string, busy: BusyWindow[]): Slot[] {
+  return slots.flatMap(s => {
+    let parts = [{ ...s }];
+    for (const taken of busy.filter(b => b.meetingDate === date)) {
+      parts = parts.flatMap(p => taken.endMinute <= p.startMinute || taken.startMinute >= p.endMinute ? [p] : [
+        ...(p.startMinute < taken.startMinute ? [{ ...p, endMinute: taken.startMinute }] : []),
+        ...(taken.endMinute < p.endMinute ? [{ ...p, startMinute: taken.endMinute }] : []),
+      ]);
+    }
+    return parts;
+  });
+}
+
 /**
  * 내 기준 공강: 지금 겹치는 공강 우선, 없으면 가장 가까운 미래 공강(AGENTS §2 단일 검색 정책).
  * 오늘 진행 중인 공강은 시작을 지금 시각으로 잘라 남은 시간만 쓴다. 남은 길이가 최소 겹침보다 짧으면 건너뛴다.
  */
-export function referenceWindow(mySlots: Slot[], minOverlap: number, now: Date): Window | null {
+export function referenceWindow(mySlots: Slot[], minOverlap: number, now: Date, busy: BusyWindow[] = []): Window | null {
   for (let day = 0; day < SEARCH_DAYS; day++) {
     const t = seoulTime(now, day);
-    const today = mySlots
+    const today = remainingSlots(mySlots, t.date, busy)
       .filter((s) => s.dayOfWeek === t.dayOfWeek)
       .map((s) => ({ start: day === 0 ? Math.max(s.startMinute, t.minute) : s.startMinute, end: s.endMinute }))
       .filter((s) => s.end - s.start >= minOverlap)

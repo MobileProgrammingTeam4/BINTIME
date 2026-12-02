@@ -91,7 +91,7 @@ describe.skipIf(!process.env.FIREBASE_STORAGE_EMULATOR_HOST)("storage.rules", ()
     const photo = (uid: string) => `profileImages/${uid}/profile.jpg`;
 
     // #135: 읽기는 인증된 학교 계정만. 상세 경우는 school-email-rules.test.ts 에서 본다.
-    const school = (uid: string) => env.authenticatedContext(uid, { email: `${uid}@school.ac.kr`, email_verified: true }).storage();
+    const school = (uid: string) => env.authenticatedContext(uid, { email: `${uid}@kookmin.ac.kr`, email_verified: true }).storage();
 
     it("인증된 학교 계정은 읽고, 본인만 5MB 미만 JPEG 를 쓰고 지운다", async () => {
       await assertSucceeds(as("u1").ref(photo("u1")).put(jpeg(), JPEG));

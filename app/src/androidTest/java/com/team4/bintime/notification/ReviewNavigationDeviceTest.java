@@ -59,7 +59,7 @@ public class ReviewNavigationDeviceTest {
     @Before public void verifiedLocalAccount() throws Exception {
         local.localOnly();
         FirebaseAuth auth = FirebaseAuth.getInstance();
-        local.uid = Tasks.await(auth.createUserWithEmailAndPassword("review-" + UUID.randomUUID() + "@school.ac.kr",
+        local.uid = Tasks.await(auth.createUserWithEmailAndPassword("review-" + UUID.randomUUID() + "@kookmin.ac.kr",
                 "local-emulator-only"), 20, TimeUnit.SECONDS).getUser().getUid();
         // owner는 로컬 Auth 에뮬레이터에서만 사용하는 관리자 표식이다.
         HttpURLConnection connection = (HttpURLConnection) new URL(

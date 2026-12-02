@@ -105,10 +105,17 @@ public class MockAuthRepositoryTest {
 
     @Test
     public void universityEmailDomainValidation() {
-        // 허용 도메인 (.ac.kr, .edu)
+        // 허용: 국민대학교(@kookmin.ac.kr)만, 대소문자·앞뒤 공백 무시 (2026-12-02 SM 결정)
         assertTrue(EmailVerificationState.isValidUniversityEmail("yu.bin@kookmin.ac.kr"));
-        assertTrue(EmailVerificationState.isValidUniversityEmail("student@snu.ac.kr"));
-        assertTrue(EmailVerificationState.isValidUniversityEmail("test.user@stanford.edu"));
+        assertTrue(EmailVerificationState.isValidUniversityEmail("Yu.Bin@Kookmin.AC.KR"));
+        assertTrue(EmailVerificationState.isValidUniversityEmail("  a.b+tag_1%x-y@kookmin.ac.kr "));
+
+        // 거부: 다른 학교·하위 도메인·비슷한 도메인
+        assertFalse(EmailVerificationState.isValidUniversityEmail("student@snu.ac.kr"));
+        assertFalse(EmailVerificationState.isValidUniversityEmail("test.user@stanford.edu"));
+        assertFalse(EmailVerificationState.isValidUniversityEmail("student@cs.kookmin.ac.kr"));
+        assertFalse(EmailVerificationState.isValidUniversityEmail("student@evilkookmin.ac.kr"));
+        assertFalse(EmailVerificationState.isValidUniversityEmail("student@kookmin.ac.kr.evil.com"));
 
         // 거부 도메인 (일반 포털)
         assertFalse(EmailVerificationState.isValidUniversityEmail("user@gmail.com"));

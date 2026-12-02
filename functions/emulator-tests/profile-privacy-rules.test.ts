@@ -11,7 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
  */
 const projectId = "demo-bintime-privacy";
 const ME = "fixture-me", OTHER = "fixture-other", THIRD = "fixture-third";
-const MY_EMAIL = "me@school.ac.kr", OTHER_EMAIL = "other@school.ac.kr";
+const MY_EMAIL = "me@kookmin.ac.kr", OTHER_EMAIL = "other@kookmin.ac.kr";
 const ID = "a".repeat(64);
 let env: RulesTestEnvironment;
 

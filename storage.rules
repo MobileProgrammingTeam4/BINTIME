@@ -11,7 +11,7 @@ service firebase.storage {
       return request.auth != null
           && request.auth.token.email_verified == true
           && request.auth.token.email is string
-          && request.auth.token.email.lower().matches('^[a-z0-9._%+-]+@[a-z0-9.-]+[.](ac[.]kr|edu)$');
+          && request.auth.token.email.lower().matches('^[a-z0-9._%+-]+@kookmin[.]ac[.]kr$');
     }
 
     // profileImages/{uid}/profile.jpg — 인증된 학교 계정은 읽기(#135), 본인만 5MB 미만 JPEG 쓰기.

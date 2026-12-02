@@ -47,11 +47,22 @@ public interface RequestRepository {
     interface Callback {
         void onSuccess(Item item);
         void onError(String message);
+        default void onSearchChanged(String message) { onError(message); }
     }
     interface Registration { void remove(); }
 
     List<Item> list(Tab tab);
     Item find(String id);
+    /** ACTIVE matches; Firebase implementation reads matches directly, independently of request arrival. */
+    default List<ConfirmedMatchWindow> activeMatches() {
+        List<ConfirmedMatchWindow> windows = new java.util.ArrayList<>();
+        for (Item item : list(Tab.COMPLETED)) {
+            if (item.matchStatus() != MatchStatus.ACTIVE) continue;
+            try { windows.add(new ConfirmedMatchWindow(item.id, item.meetingDate, item.startMinute, item.endMinute)); }
+            catch (RuntimeException invalid) { /* invalid snapshot is never displayed as a confirmed time */ }
+        }
+        return windows;
+    }
     void create(RequestDraft draft, Callback callback);
     void cancel(String requestId, Callback callback);
     boolean hasPendingRequest(String toUid);

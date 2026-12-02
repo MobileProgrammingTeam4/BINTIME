@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
 
 /**
  * #135 1번: 공개 프로필·프로필 사진은 인증된 학교 이메일 계정만 읽는다.
+ * 국민대 한정(2026-12-02 SM 결정): @kookmin.ac.kr 만 학교 계정이다. 하위 도메인·다른 학교는 거부.
  * firebase emulators:exec --project demo-bintime --only firestore,storage "npm --prefix functions run test:emulator -- emulator-tests/school-email-rules.test.ts"
  * 데이터는 모두 합성 fixture 다. 운영 프로젝트·실제 계정을 쓰지 않는다.
  */
@@ -15,13 +16,16 @@ const JPEG = { contentType: "image/jpeg" };
 
 type Token = { email?: string; email_verified?: boolean };
 const accounts: Record<string, Token> = {
-  school: { email: "reader@school.ac.kr", email_verified: true },
-  schoolUpper: { email: "Reader@School.AC.KR", email_verified: true },
-  schoolEdu: { email: "reader@uni.edu", email_verified: true },
-  schoolUnverified: { email: "reader@school.ac.kr", email_verified: false },
+  school: { email: "reader@kookmin.ac.kr", email_verified: true },
+  schoolUpper: { email: "Reader@Kookmin.AC.KR", email_verified: true },
+  schoolUnverified: { email: "reader@kookmin.ac.kr", email_verified: false },
+  subdomain: { email: "reader@cs.kookmin.ac.kr", email_verified: true },
+  otherSchool: { email: "reader@school.ac.kr", email_verified: true },
+  otherSchoolEdu: { email: "reader@uni.edu", email_verified: true },
   external: { email: "outside@example.net", email_verified: false },
   externalVerified: { email: "outside@example.net", email_verified: true },
-  lookalike: { email: "x@school.ac.kr.example.com", email_verified: true },
+  lookalike: { email: "x@kookmin.ac.kr.example.com", email_verified: true },
+  lookalikePrefix: { email: "x@evilkookmin.ac.kr", email_verified: true },
   noEmail: {},
 };
 
@@ -57,17 +61,18 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_ST
     const readProfile = (c: ReturnType<typeof ctx>) => getDoc(doc(c.firestore(), PROFILE));
     const readPhoto = (c: ReturnType<typeof ctx>) => c.storage().ref(PHOTO).getMetadata();
 
-    it("인증된 학교 계정(.ac.kr·.edu, 대소문자 무관)은 공개 프로필과 사진을 읽는다", async () => {
-      for (const name of ["school", "schoolUpper", "schoolEdu"] as const) {
+    it("인증된 국민대 계정(@kookmin.ac.kr, 대소문자 무관)은 공개 프로필과 사진을 읽는다", async () => {
+      for (const name of ["school", "schoolUpper"] as const) {
         await assertSucceeds(readProfile(ctx(name)));
         await assertSucceeds(readPhoto(ctx(name)));
       }
     });
 
-    it("익명·이메일 없음·미인증 학교 계정·외부 도메인·유사 도메인은 거부된다", async () => {
+    it("익명·이메일 없음·미인증·하위 도메인·다른 학교·외부·유사 도메인은 거부된다", async () => {
       await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), PROFILE)));
       await assertFails(env.unauthenticatedContext().storage().ref(PHOTO).getMetadata());
-      for (const name of ["noEmail", "schoolUnverified", "external", "externalVerified", "lookalike"] as const) {
+      for (const name of ["noEmail", "schoolUnverified", "subdomain", "otherSchool", "otherSchoolEdu", "external",
+        "externalVerified", "lookalike", "lookalikePrefix"] as const) {
         await assertFails(readProfile(ctx(name)));
         await assertFails(readPhoto(ctx(name)));
       }

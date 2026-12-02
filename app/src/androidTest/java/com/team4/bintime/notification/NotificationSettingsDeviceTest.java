@@ -32,7 +32,7 @@ public class NotificationSettingsDeviceTest {
     @Test public void saveRestoreSuppressPopupAndRejectThenSwitchAccount() throws Exception {
         NotificationInboxDeviceTest local = new NotificationInboxDeviceTest(); local.localOnly();
         FirebaseAuth auth = FirebaseAuth.getInstance(); auth.signOut();
-        local.uid = Tasks.await(auth.signInWithEmailAndPassword("bt040-qa@school.ac.kr", "local-emulator-only"), 20, TimeUnit.SECONDS).getUser().getUid();
+        local.uid = Tasks.await(auth.signInWithEmailAndPassword("bt040-qa@kookmin.ac.kr", "local-emulator-only"), 20, TimeUnit.SECONDS).getUser().getUid();
         local.seed("users/" + local.uid, new JSONObject().put("nickname", text("로컬 설정 검증")));
         local.seed("notificationSettings/" + local.uid, new JSONObject().put("availability",new JSONObject().put("booleanValue",false))
                 .put("popup",new JSONObject().put("booleanValue",true)).put("suppressedDate",text("")));

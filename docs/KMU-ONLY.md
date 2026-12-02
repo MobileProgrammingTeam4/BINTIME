@@ -1,0 +1,75 @@
+# 국민대학교 학생만 이용 (학교 이메일 @kookmin.ac.kr 한정)
+
+- 결정: 2026-12-02 SM(A) 동의. 담당 B. 시연 이후 적용.
+- 범위: 학교 이메일 검사 네 곳을 `@kookmin.ac.kr`로 맞추고, 프로필 학과 검색 목록을 국민대 공식 목록으로 바꾼다.
+- 바꾸지 않는 것: 인증 방식(이메일 링크), 프로필 저장 형식, 기존 데이터. 데이터 이전·삭제는 없다.
+
+## 1. 허용 기준
+
+- `@kookmin.ac.kr`과 **정확히 같은 도메인만** 허용한다. 대소문자와 앞뒤 공백은 무시한다.
+- 하위 도메인(`@cs.kookmin.ac.kr`), 다른 학교(`@snu.ac.kr`, `@mit.edu`), 비슷한 도메인(`@evilkookmin.ac.kr`, `@kookmin.ac.kr.evil.com`)은 거부한다.
+- 서버와 Rules는 여기에 더해 **이메일 인증(`email_verified == true`)** 이 된 계정만 받는다.
+
+| 위치 | 검사 | 바꾼 값 |
+|---|---|---|
+| 앱 이메일 입력·링크 확인 | `auth/EmailVerificationState.java` | `^[a-zA-Z0-9._%+-]+@kookmin\.ac\.kr$` |
+| 서버 Callable 전체 | `functions/src/ai/emailPolicy.ts` + `ALLOWED_EMAIL_SUFFIXES` | `kookmin.ac.kr` |
+| Firestore Rules `isSchoolUser()` | `firestore.rules` | `^[a-z0-9._%+-]+@kookmin[.]ac[.]kr$` |
+| Storage Rules `isSchoolUser()` | `storage.rules` | 위와 같음 |
+
+`functions/test/schoolEmailRulesParity.test.ts`가 네 곳이 같은 도메인인지, Rules 정규식과 서버가 같은 판단을 하는지 확인한다.
+
+### 서버 설정 형식 (`ALLOWED_EMAIL_SUFFIXES`)
+
+예전 서버는 모든 항목 앞에 점을 붙여 "도메인 끝이 접미사와 같고 그 앞에 글자가 더 있어야" 통과시켰다. 그래서 `.kookmin.ac.kr`로 바꾸면 정작 `@kookmin.ac.kr`이 거부된다. 이번에 항목 형식을 두 가지로 나눴다.
+
+| 항목 | 뜻 | 예 |
+|---|---|---|
+| 점 없음 `kookmin.ac.kr` | 도메인이 **정확히 같을 때만** | `@kookmin.ac.kr` 허용, `@cs.kookmin.ac.kr`·`@evilkookmin.ac.kr` 거부 |
+| 점으로 시작 `.ac.kr` | 그 **하위 도메인만** (예전 방식) | `@x.ac.kr` 허용, `@ac.kr`·`@evilac.kr` 거부 |
+
+- 쉼표로 여러 개를 적을 수 있다. 형식이 잘못된 항목은 버리고, 남는 항목이 없으면 모든 Callable을 거부한다.
+- 운영·에뮬레이터·예시 값은 모두 `ALLOWED_EMAIL_SUFFIXES=kookmin.ac.kr`이다(`functions/.env.bintime-mobile`, `.env.demo-bintime`, `.env.example`).
+
+## 2. 한계
+
+- **Firebase Auth의 로그인 계정 생성 자체는 막지 못한다.** 앱을 거치지 않고 다른 학교 메일로 이메일 링크 로그인을 하면 Auth 계정은 생긴다. 하지만 서버 Callable과 Firestore·Storage Rules가 모두 거부해서 프로필·검색·요청·채팅을 쓸 수 없다.
+- 계정 생성까지 막으려면 Identity Platform 업그레이드와 차단 함수(beforeCreate)가 필요하다. 이번 범위에서는 하지 않는다.
+- 예전 APK는 앱 화면에서 다른 학교 메일을 받아 주지만, 서버와 Rules에서 거부되므로 데이터 접근은 막힌다.
+
+## 3. 기존 운영 계정 확인
+
+게시 전에 운영 `bintime-mobile`의 계정을 이메일 도메인별 **건수만** 셌다(2026-12-02, SM 승인, 읽기 전용, 이메일·UID 원문 미출력·미저장).
+
+| 대상 | 전체 | `@kookmin.ac.kr` | 국민대 하위 도메인 | 그 밖 | 이메일 없음 |
+|---|---:|---:|---:|---:|---:|
+| Firestore `users` | 7 | 7 | 0 | 0 | 0 |
+| Firebase Auth 계정 | 7 | 7 | 0 | 0 | 0 |
+
+국민대만 허용해도 막히는 기존 계정이 없어 따로 처리할 계정은 없다. 게시 직전에 계정이 늘었다면 같은 방법으로 다시 센다.
+
+## 4. 학과 검색 목록
+
+- 프로필 등록·수정의 학과 검색(`profile/KookminDepartments.java`, 예전 이름 `MockDepartmentRepository`)을 국민대 공식 목록으로 바꿨다.
+- 출처: 국민대학교 홈페이지 「대학조직」 https://www.kookmin.ac.kr/user/unIntr/unSttu/univOrgn/index.do (확인 2026-12-02). 같은 사이트의 「대학 안내」 페이지와 대조했고, 신설 학부까지 적힌 「대학조직」을 기준으로 삼았다.
+- 단과대학 15곳의 학부·학과 59개를 넣었다. 프로필에는 학부·학과 이름을 저장하고, 전공은 목록의 보조 문구와 검색에만 쓴다(예: "피아노"로 검색하면 음악학부).
+- 뺀 것: 교양대학 교과·영역, 교직과정부(학과가 아님), 센터·시설(공학교육혁신센터, 학술림관리소, 공연장, 전공상담센터), 대학원.
+- 표기는 페이지 그대로 쓴다. 「자동차모빌리티대학【전공자율선택】」만 괄호를 빼고 「자동차모빌리티대학 전공자율선택」으로 적었다.
+- **기존 계정의 학과 값은 그대로 둔다.** Rules는 학과가 목록에 있는지 검사하지 않으므로(1~50자 문자열) 예전 목록의 학과도 계속 저장·표시된다. 사용자가 프로필을 수정하면서 학과를 다시 고르면 새 목록 값으로 바뀐다.
+- 학과가 바뀌면 위 페이지를 다시 확인해 목록과 `VERIFIED_AT`을 고친다.
+
+## 5. 게시 순서 (관리자 승인 후)
+
+1. PR을 `develop`에 병합한다.
+2. Functions와 Rules를 같은 날 함께 게시한다. #169 프로필 필드 규칙도 이때 함께 올라간다.
+   - `firebase deploy --only functions,firestore:rules,storage --project bintime-mobile`
+   - Functions 게시가 `.env.bintime-mobile`의 `ALLOWED_EMAIL_SUFFIXES=kookmin.ac.kr`을 함께 올린다.
+3. 새 APK를 빌드해 배포한다(앱 화면 검사·안내 문구·학과 목록).
+4. 게시 뒤 확인: 국민대 계정으로 로그인·검색·프로필 사진 보기가 되는지, 다른 학교 계정으로 Callable이 `PERMISSION_DENIED`인지.
+
+## 6. 검증
+
+- Functions 단위 테스트: `npm --prefix functions test` (서버 도메인 판단, 네 곳 일치)
+- 에뮬레이터 테스트: `firebase emulators:exec --project demo-bintime --only auth,firestore,database,storage "npm --prefix functions run test:emulator"` (Rules: 국민대 허용, 하위 도메인·다른 학교 거부)
+- Android: `./gradlew testDebugUnitTest` (`MockAuthRepositoryTest.universityEmailDomainValidation`, `KookminDepartmentsTest`)
+- 테스트 계정 주소는 모두 `@kookmin.ac.kr`로 바꿨다. 에뮬레이터 기기 테스트용 계정도 `bt040-qa@kookmin.ac.kr`이다(`docs/DEVICE-TESTS.md`).
