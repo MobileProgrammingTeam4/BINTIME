@@ -24,6 +24,7 @@ import java.util.concurrent.Executor;
  *   <li>준비 단계에서 새로 찾은 이미지 오류도 그 이미지에 남겨, 다른 이미지를 빼도 계속 막는다.</li>
  *   <li>[BT-026] 업로드가 끝나면 바로 인식을 부른다. 성공하면 결과를 한 번 넘겨 검수로 간다({@link #takeRecognition}).
  *       같은 선택으로 다시 분석하면 업로드·인식을 다시 하지 않고 같은 결과로 검수를 연다(AI 사용 횟수 절약).
+ *       단 저장된 결과에 수업이 하나도 없으면 이미 올린 이미지로 인식만 다시 한다.
  *       실패하면 서버 retryable 대로 "다시 시도"(이미 올린 이미지로 인식만 다시)를 허용하고, 아니면 선택을 바꿀 때까지 막는다.
  *       결과는 검수용이며 여기서 저장소에 쓰지 않는다.</li>
  * </ul>
@@ -186,7 +187,8 @@ final class TimetableUploadController<K> {
     AnalyzeResult analyze() {
         if (!canAnalyze()) return AnalyzeResult.IGNORED;
         if (upload.phase == TimetableUploadState.Phase.UPLOADED && selection().equals(inFlight)) {
-            if (recognition != null) {
+            // 수업을 하나도 못 읽은 결과는 다시 열지 않고 인식을 다시 한다(같은 빈 결과에 갇히지 않게).
+            if (recognition != null && !recognition.courses.isEmpty()) {
                 recognitionPending = true;
                 publish();
                 return AnalyzeResult.OPEN_REVIEW;
