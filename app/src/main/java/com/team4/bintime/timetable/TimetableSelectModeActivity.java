@@ -16,6 +16,7 @@ import com.team4.bintime.data.repository.AsyncTimetableRepository;
 import com.team4.bintime.data.repository.TimetableFailure;
 import com.team4.bintime.data.repository.TimetableRepositories;
 import com.team4.bintime.profile.ProfileSetupActivity;
+import com.team4.bintime.signup.SignupProfileFirst;
 
 import java.util.Collections;
 
@@ -89,8 +90,13 @@ public class TimetableSelectModeActivity extends AppCompatActivity {
                         }
                     });
         });
-        findViewById(R.id.btnImageUpload).setOnClickListener(v ->
-                registration.launch(new Intent(this, TimetableUploadActivity.class)));
+        findViewById(R.id.btnImageUpload).setOnClickListener(v -> {
+            // 가입 중이면 가입 이메일을 넘겨 분석을 기다리는 동안 프로필을 먼저 입력받게 한다. 마이 페이지에서는 넘기지 않는다.
+            String email = getIntent().getStringExtra(EXTRA_SIGNUP_EMAIL);
+            registration.launch(email != null && SignupProfileFirst.ENABLED
+                    ? TimetableUploadActivity.forSignup(this, email)
+                    : new Intent(this, TimetableUploadActivity.class));
+        });
     }
 
     private void setManualInputEnabled(boolean enabled) {
