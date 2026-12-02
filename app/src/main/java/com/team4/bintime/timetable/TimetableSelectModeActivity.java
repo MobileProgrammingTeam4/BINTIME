@@ -2,7 +2,6 @@ package com.team4.bintime.timetable;
 
 import android.content.Context;
 import android.content.Intent;
-import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -181,10 +180,10 @@ public class TimetableSelectModeActivity extends AppCompatActivity {
         }
         AuthRepository auth = AuthRepositories.get(this);
         showSaving();
-        profileSave.save(ProfileRepositories.get(this), getApplicationContext().getContentResolver(),
+        // 사진은 미리 입력 화면에서 압축해 둔 바이트로 올린다(그 화면의 Uri 권한에 기대지 않는다).
+        profileSave.save(ProfileRepositories.get(this),
                 SignupProfileDrafts.toProfile(kept, auth.getCurrentUid(), auth.getCurrentEmail()),
-                kept.photoUri == null ? null : Uri.parse(kept.photoUri),
-                getString(R.string.profile_photo_load_failed));
+                kept.photoJpeg(), getString(R.string.profile_photo_load_failed));
     }
 
     /** 저장 결과. 회전 중에 끝난 결과도 새 화면이 한 번만 받는다. 성공 처리는 ProfileSetupActivity(MODE_CREATE)와 같다. */

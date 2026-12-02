@@ -1,5 +1,6 @@
 package com.team4.bintime.signup;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -25,7 +26,7 @@ public class SignupProfileFirstTest {
 
     private static Draft draft(String email) {
         return new Draft(email, "닉네임", "테스트학과", "2학년", "여성", "소개", Arrays.asList("운동", "카페"),
-                "content://test/photo/1");
+                new byte[]{1, 2, 3});
     }
 
     // ── 보관소 ─────────────────────────────────────────────────
@@ -36,7 +37,7 @@ public class SignupProfileFirstTest {
         assertTrue(store.put(d));
         assertSame(d, store.get(EMAIL));
         assertTrue(store.has(EMAIL));
-        assertEquals("content://test/photo/1", store.get(EMAIL).photoUri);
+        assertArrayEquals(new byte[]{1, 2, 3}, store.get(EMAIL).photoJpeg());
         assertEquals(Arrays.asList("운동", "카페"), store.get(EMAIL).tags);
     }
 
@@ -79,6 +80,26 @@ public class SignupProfileFirstTest {
     }
 
     @Test
+    public void photoBytes_areCopied_andEmptyMeansNoPhoto() {
+        byte[] jpeg = {9, 8, 7};
+        Draft d = new Draft(EMAIL, "닉네임", "학과", "1학년", "남성", "소개", null, jpeg);
+        jpeg[0] = 0; // 넣은 뒤 원본을 바꿔도 보관한 값은 그대로
+        assertArrayEquals(new byte[]{9, 8, 7}, d.photoJpeg());
+        d.photoJpeg()[0] = 0; // 꺼낸 값을 바꿔도 그대로
+        assertArrayEquals(new byte[]{9, 8, 7}, d.photoJpeg());
+        assertFalse(new Draft(EMAIL, "n", "d", "1학년", "남성", "b", null, new byte[0]).hasPhoto());
+        assertNull(d.withPhoto(null).photoJpeg());
+        assertEquals("닉네임", d.withPhoto(null).nickname);
+    }
+
+    @Test
+    public void clear_dropsPhotoBytesToo() {
+        store.put(draft(EMAIL));
+        store.clear();
+        assertNull(store.get(EMAIL));
+    }
+
+    @Test
     public void tagsAreCopied_andToStringHidesValues() {
         List<String> tags = new ArrayList<>(Arrays.asList("운동"));
         Draft d = new Draft(EMAIL, "닉네임", "학과", "1학년", "남성", "소개", tags, null);
@@ -86,6 +107,9 @@ public class SignupProfileFirstTest {
         assertEquals(1, d.tags.size());
         assertFalse(d.toString().contains("닉네임"));
         assertFalse(d.toString().contains(EMAIL));
+        String withPhoto = draft(EMAIL).toString();
+        assertFalse(withPhoto.contains("[1, 2, 3]"));
+        assertFalse(withPhoto.contains("[B@"));
     }
 
     // ── 프로필 먼저 열지 ──────────────────────────────────────

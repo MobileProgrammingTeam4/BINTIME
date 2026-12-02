@@ -167,8 +167,9 @@ public class ProfileSetupActivity extends AppCompatActivity {
         bindEvents();
         updateCharCounters(); // 프로필을 불러오기 전에도 "0/10" 을 보인다(BT-055).
         // 회전 전에 시작한 저장이 아직 진행 중이면 버튼을 막아 두고, 끝나면 결과를 받아 이동한다.
-        btnSubmit.setEnabled(!saveViewModel.isSaving());
+        btnSubmit.setEnabled(!saveViewModel.isSaving() && !saveViewModel.isPreparing());
         saveViewModel.getResult().observe(this, this::onSaveResult);
+        saveViewModel.getPrepared().observe(this, this::onDeferredPrepared);
         // BT-029: 회전 전에 누른 AI 작성이 진행 중이면 버튼을 '작성 중'으로 두고, 끝나면 결과를 받는다.
         setAiLoading(aiViewModel.isRunning());
         aiViewModel.getResult().observe(this, this::onAiResult);
@@ -549,15 +550,29 @@ public class ProfileSetupActivity extends AppCompatActivity {
 
     /** MODE_CREATE_DEFERRED 제출: 검증을 통과한 입력을 메모리 보관소에 두고 RESULT_OK 로 닫는다. */
     private void keepForLaterAndFinish(String nickname, String department, String bio) {
+        if (saveViewModel.isPreparing()) return;
         String signupEmail = getIntent().getStringExtra(EXTRA_USER_EMAIL);
-        boolean kept = SignupProfileFirst.store().put(new SignupProfileFirst.Draft(signupEmail, nickname, department,
+        SignupProfileFirst.Draft base = new SignupProfileFirst.Draft(signupEmail, nickname, department,
                 spinnerGrade.getSelectedItem().toString(), spinnerGender.getSelectedItem().toString(), bio.trim(),
-                new ArrayList<>(selectedTags), selectedPhotoUri == null ? null : selectedPhotoUri.toString()));
+                new ArrayList<>(selectedTags), null);
+        // 사진 Uri 권한은 이 화면이 닫히면 사라질 수 있어, 고른 사진은 지금 압축해 바이트로 보관한다(UI 스레드 밖).
+        btnSubmit.setEnabled(false);
+        saveViewModel.prepareDeferred(base, getApplicationContext().getContentResolver(), selectedPhotoUri);
+    }
+
+    /** 미리 입력 압축이 끝났다: 보관하고 RESULT_OK 로 닫는다. 회전 중에 끝난 결과도 새 화면이 한 번만 받는다. */
+    private void onDeferredPrepared(ProfileSaveViewModel.Prepared prepared) {
+        if (prepared == null || !prepared.consume()) return;
+        if (isFinishing() || isDestroyed()) return;
+        boolean kept = SignupProfileFirst.store().put(prepared.draft);
         if (!kept) {
             // 가입 이메일이 없으면 보관할 수 없다. 시간표 저장 뒤 지금처럼 프로필 화면이 다시 열린다.
             setResult(RESULT_CANCELED);
             finish();
             return;
+        }
+        if (prepared.photoFailed) {
+            Toast.makeText(this, R.string.profile_deferred_photo_failed, Toast.LENGTH_LONG).show();
         }
         Toast.makeText(this, R.string.profile_deferred_kept, Toast.LENGTH_SHORT).show();
         setResult(RESULT_OK);

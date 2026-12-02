@@ -30,7 +30,10 @@ public final class SignupProfileFirst {
         return SHARED;
     }
 
-    /** 가입 중 입력한 프로필 값. 사진은 Uri 문자열(없으면 null). 불변. */
+    /**
+     * 가입 중 입력한 프로필 값. 사진은 제출할 때 압축한 JPEG 바이트(없으면 null)로 둔다. Uri 는 그 화면이 닫히면
+     * 읽기 권한이 사라질 수 있어 보관하지 않는다. 불변(바이트는 넣고 꺼낼 때 복사한다).
+     */
     public static final class Draft {
         public final String email;
         public final String nickname;
@@ -39,10 +42,10 @@ public final class SignupProfileFirst {
         public final String gender;
         public final String bio;
         public final List<String> tags;
-        public final String photoUri;
+        private final byte[] photoJpeg;
 
         public Draft(String email, String nickname, String department, String grade, String gender, String bio,
-                     List<String> tags, String photoUri) {
+                     List<String> tags, byte[] photoJpeg) {
             this.email = email;
             this.nickname = nickname;
             this.department = department;
@@ -50,13 +53,27 @@ public final class SignupProfileFirst {
             this.gender = gender;
             this.bio = bio;
             this.tags = Collections.unmodifiableList(new ArrayList<>(tags == null ? Collections.emptyList() : tags));
-            this.photoUri = photoUri;
+            this.photoJpeg = photoJpeg == null || photoJpeg.length == 0 ? null : photoJpeg.clone();
         }
 
-        /** 개인정보가 로그에 남지 않도록 값은 보이지 않는다. */
+        /** 같은 입력값에 사진만 바꾼 값. */
+        public Draft withPhoto(byte[] jpeg) {
+            return new Draft(email, nickname, department, grade, gender, bio, tags, jpeg);
+        }
+
+        public boolean hasPhoto() {
+            return photoJpeg != null;
+        }
+
+        /** 압축한 사진(복사본). 없으면 null. */
+        public byte[] photoJpeg() {
+            return photoJpeg == null ? null : photoJpeg.clone();
+        }
+
+        /** 개인정보가 로그에 남지 않도록 값(사진 바이트 포함)은 보이지 않는다. */
         @Override
         public String toString() {
-            return "Draft{tags=" + tags.size() + ", photo=" + (photoUri != null) + "}";
+            return "Draft{tags=" + tags.size() + ", photo=" + hasPhoto() + "}";
         }
     }
 

@@ -14,7 +14,7 @@ public class SignupProfileDraftsTest {
 
     private static SignupProfileFirst.Draft draft() {
         return new SignupProfileFirst.Draft("signup@test.ac.kr", "닉네임", "테스트학과", "3학년", "남성", "소개입니다",
-                Arrays.asList("운동", "카페"), "content://test/photo/1");
+                Arrays.asList("운동", "카페"), new byte[]{1, 2, 3});
     }
 
     @Test
