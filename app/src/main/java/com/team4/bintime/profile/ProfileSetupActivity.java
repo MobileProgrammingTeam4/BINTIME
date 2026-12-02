@@ -488,7 +488,7 @@ public class ProfileSetupActivity extends AppCompatActivity {
 
         // 닉네임·학과는 항상 필수. 자기소개·관심 태그는 신규 가입에서만 필수다(#164 SM 결정).
         // 수정에서는 소개·태그가 빈 기존 계정도 다른 항목만 바꿔 저장할 수 있게 소개 길이만 본다.
-        boolean signup = mode == MODE_CREATE || mode == MODE_CREATE_DEFERRED;
+        boolean signup = requiresSignupFields(mode);
         ProfileValidator.Error nicknameError = ProfileValidator.validateNickname(nickname);
         ProfileValidator.Error departmentError = ProfileValidator.validateDepartment(department);
         String bio = etBio.getText().toString();
@@ -509,7 +509,7 @@ public class ProfileSetupActivity extends AppCompatActivity {
         }
 
         // 미리 입력: 저장·사진 업로드 없이 입력만 보관하고 닫는다(네트워크 불필요). 저장은 시간표 저장 뒤에 한다.
-        if (mode == MODE_CREATE_DEFERRED) {
+        if (!savesNow(mode)) {
             keepForLaterAndFinish(nickname, department, bio);
             return;
         }
@@ -535,6 +535,16 @@ public class ProfileSetupActivity extends AppCompatActivity {
         // 새 사진이 있으면 압축 → Storage 업로드 → 경로를 프로필에 넣어 저장. 진행은 ViewModel 이 맡는다.
         saveViewModel.save(profileRepo, getApplicationContext().getContentResolver(), draft,
                 selectedPhotoUri, getString(R.string.profile_photo_load_failed));
+    }
+
+    /** 자기소개·관심 태그를 필수로 보는 가입 모드인지. 수정(MODE_EDIT)은 아니다. */
+    static boolean requiresSignupFields(int mode) {
+        return mode == MODE_CREATE || mode == MODE_CREATE_DEFERRED;
+    }
+
+    /** 제출하면 바로 저장하는지. 미리 입력(MODE_CREATE_DEFERRED)만 저장하지 않고 보관한다. */
+    static boolean savesNow(int mode) {
+        return mode != MODE_CREATE_DEFERRED;
     }
 
     /** MODE_CREATE_DEFERRED 제출: 검증을 통과한 입력을 메모리 보관소에 두고 RESULT_OK 로 닫는다. */
