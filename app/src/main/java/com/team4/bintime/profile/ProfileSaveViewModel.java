@@ -9,6 +9,9 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 
+import com.team4.bintime.signup.SignupPhotoKeeper;
+import com.team4.bintime.signup.SignupProfileFirst;
+
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -57,6 +60,8 @@ public class ProfileSaveViewModel extends ViewModel {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final MutableLiveData<Result> result = new MutableLiveData<>();
     private boolean saving;
+    private final MutableLiveData<Prepared> prepared = new MutableLiveData<>();
+    private boolean preparing;
 
     public LiveData<Result> getResult() {
         return result;
@@ -74,10 +79,71 @@ public class ProfileSaveViewModel extends ViewModel {
      */
     public void save(ProfileRepository repository, ContentResolver resolver, UserProfile draft,
                      Uri photoUri, String photoFailedMessage) {
+        start(repository, draft, photoFromUri(resolver, photoUri), photoFailedMessage);
+    }
+
+    /**
+     * 이미 압축한 JPEG 로 저장한다(가입 중 미리 입력한 프로필). 바이트가 없으면 사진 없이 저장한다.
+     * 이미 저장 중이면 무시한다. 메인 스레드에서 호출한다.
+     */
+    public void save(ProfileRepository repository, UserProfile draft, byte[] photoJpeg, String photoFailedMessage) {
+        start(repository, draft, photoFromBytes(photoJpeg), photoFailedMessage);
+    }
+
+    /** 새로 고른 사진 Uri 는 저장할 때 압축한다(기존 경로). 사진이 없으면 null. */
+    static ProfileSaver.PhotoSource photoFromUri(ContentResolver resolver, Uri photoUri) {
+        return photoUri == null ? null : () -> ProfilePhotoCompressor.compress(resolver, photoUri);
+    }
+
+    /** 이미 압축한 바이트. 없거나 비었으면 null(사진 없이 저장). */
+    static ProfileSaver.PhotoSource photoFromBytes(byte[] photoJpeg) {
+        if (photoJpeg == null || photoJpeg.length == 0) return null;
+        byte[] copy = photoJpeg.clone();
+        return () -> copy;
+    }
+
+    /** 가입 중 미리 입력: 고른 사진을 지금 압축한다(화면 회전 뒤에도 결과를 받도록 여기서 진행). 메인 스레드에서 호출. */
+    public void prepareDeferred(SignupProfileFirst.Draft base, ContentResolver resolver, Uri photoUri) {
+        if (preparing) return;
+        preparing = true;
+        SignupPhotoKeeper.prepare(base,
+                photoUri == null ? null : () -> ProfilePhotoCompressor.compress(resolver, photoUri),
+                photoExecutor, mainHandler::post, (draft, photoFailed) -> {
+                    preparing = false;
+                    prepared.setValue(new Prepared(draft, photoFailed));
+                });
+    }
+
+    public boolean isPreparing() {
+        return preparing;
+    }
+
+    public LiveData<Prepared> getPrepared() {
+        return prepared;
+    }
+
+    /** 미리 입력 압축 결과. {@link #consume()} 로 한 번만 처리한다. */
+    public static final class Prepared {
+        public final SignupProfileFirst.Draft draft;
+        public final boolean photoFailed;
+        private boolean consumed;
+
+        Prepared(SignupProfileFirst.Draft draft, boolean photoFailed) {
+            this.draft = draft;
+            this.photoFailed = photoFailed;
+        }
+
+        public boolean consume() {
+            if (consumed) return false;
+            consumed = true;
+            return true;
+        }
+    }
+
+    private void start(ProfileRepository repository, UserProfile draft, ProfileSaver.PhotoSource photo,
+                       String photoFailedMessage) {
         if (saving) return;
         saving = true;
-        ProfileSaver.PhotoSource photo = photoUri == null ? null
-                : () -> ProfilePhotoCompressor.compress(resolver, photoUri);
         new ProfileSaver(repository, photoExecutor, mainHandler::post)
                 .save(draft, photo, photoFailedMessage, new ProfileSaver.Listener() {
                     @Override

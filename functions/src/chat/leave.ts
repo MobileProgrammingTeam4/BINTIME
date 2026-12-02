@@ -145,8 +145,10 @@ export class ChatLeaveService {
     const now = Timestamp.fromDate(this.now());
     if (link.exists) {
       const linked = link.get("participantUids");
-      tx.set(linkRef, { participantUids: Array.isArray(linked) ? linked.filter(u => u !== uid) : [], archived: true,
-        chatReady: false, updatedAt: now }, { merge: true });
+      const remaining = Array.isArray(linked) ? linked.filter(u => u !== uid) : [];
+      // #175: 두 번째 사람이 나간 시각을 한 번만 기록한다(30일 보관 기준). 다시 불려도 덮어쓰지 않는다.
+      const bothLeft = remaining.length === 0 && !(link.get("bothLeftAt") instanceof Timestamp) ? { bothLeftAt: now } : {};
+      tx.set(linkRef, { participantUids: remaining, archived: true, chatReady: false, updatedAt: now, ...bothLeft }, { merge: true });
     }
     tx.set(jobRef, { status: "DONE", nextAttemptAt: null, updatedAt: now }, { merge: true });
   }

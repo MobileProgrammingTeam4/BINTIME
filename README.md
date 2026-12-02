@@ -145,6 +145,7 @@ reports/{reportId}
 aiUsage/{uid}_{YYYY-MM-DD}
 placeRecommendations/{matchId}   # BT-042 서버 전용 장소 추천 저장(docs/BT-042.md)
 chatLeaveJobs/{chatRoomId}_{uid}   # BT-043 서버 전용 나가기 복구 작업(docs/BT-043.md)
+chatPurgeState/cursor   # #175 서버 전용 둘 다 나간 방 정리 진행 위치(docs/BT-043.md 6장)
 
 Realtime Database
 chatRooms/{chatRoomId}/members/{uid}
@@ -167,7 +168,7 @@ userChatRooms/{uid}/{chatRoomId}: {..., chatReady, archived, hidden, linkedAt, b
 - 수락 시 양측의 겹치는 대기 요청을 정리하고 종료 시각이 지난 요청은 만료 취소합니다. 자동 정리의 서버 전용 작업·5분 예약 코드·운영 활성화 조건은 [`docs/BT-032.md`](./docs/BT-032.md)를 따릅니다.
 - 알림 전송·미성사 요청의 30일 보관 정리와 서버 전용 `retiredMatchRequests` 중복 방지 해시 계약은 [`docs/RETENTION-176.md`](./docs/RETENTION-176.md)를 따릅니다. 정리 실행기는 운영 미활성이며, ACCEPTED 요청·확정 매칭은 채팅·후기 등의 보관 종료 합의 전 삭제하지 않습니다.
 - 확정 약속의 `matchId`와 실제 방 키 `chatRoomId`를 구분합니다. 방 재사용·기록 보관·연결 실패 복구·담당자 연동 계약은 [`docs/BT-034.md`](./docs/BT-034.md), 여러 약속의 표시·선택 정책은 [`docs/BT-035.md`](./docs/BT-035.md)를 따릅니다.
-- 둘 다 나간 방은 사용자 목록과 대화 접근을 차단한 채 서버에만 보관합니다. 보관 기간·최종 삭제 시점은 신고 담당·SM의 후속 합의 대상이며 자동 삭제하지 않습니다. 한 명만 나간 방은 남은 사람에게 이전 대화로 표시합니다.
+- 둘 다 나간 방은 사용자 목록과 대화 접근을 차단한 채 서버에만 보관합니다. 보관 기간은 두 번째 사람이 나간 뒤 30일이며(#175, 2026-12-02 B·A 합의), 두 사람 사이에 신고가 있는 방은 제외합니다. 지금은 지울 대상만 로그로 남기는 모드(`CHAT_PURGE_MODE=log`)로 운영하고, 실제 삭제 전환은 로그 결과를 보고 신고 담당·SM이 정합니다. 상세는 [`docs/BT-043.md`](./docs/BT-043.md) 6장을 따릅니다. 한 명만 나간 방은 남은 사람에게 이전 대화로 표시합니다.
 - `matches/{matchId}`가 **매칭의 기준 데이터**입니다. 채팅 생성은 별도 RTDB 작업이므로 재시도·부분 실패를 고려해 연결 상태를 관리합니다.
 - 개인 시간표 원본을 상대방에게 통째로 반환하지 않습니다. 검색 결과에는 필요한 겹침 시간 및 공개 가능한 프로필 정보만 담습니다.
 - 후기(BT-044)는 개별 `matchId`·작성자당 1건이며 `submitReview`·`getMatchReview` Callable로만 쓰고 읽습니다. 서버가 참여자·ENDED·`reviewEligible === true`·상대 미탈퇴를 확인하고, 상대 후기는 내 후기를 쓴 뒤에만 돌려줍니다. 상세는 [`docs/BT-044.md`](./docs/BT-044.md)를 따릅니다.
@@ -175,7 +176,7 @@ userChatRooms/{uid}/{chatRoomId}: {..., chatReady, archived, hidden, linkedAt, b
 - RTDB 채팅(`chatRooms`, `userChatRooms`)의 접근 규칙은 `database.rules.json`(BT-021)입니다. 메시지는 방 멤버만 읽고 새로 쓸 수 있으며(`senderId === auth.uid`, 서버 시각, 본문 1~1000자, 수정·삭제 금지), 멤버·목록·나가기 상태는 서버만 씁니다. 자세한 계약과 에뮬레이터 사용법은 [`docs/BT-021.md`](./docs/BT-021.md)를 참고합니다.
 - `control`은 서버 전용 읽기·쓰기이며 Rules가 `writable/archived`로 전송을 판정합니다. 앱은 본인의 `userChatRooms.chatReady/archived`와 현재 참여자용 `chatRoomLinks`를 표시 상태로 사용합니다. 매칭이 ENDED여도 보관되지 않은 준비된 방은 계속 전송할 수 있습니다.
 - 차단(BT-046)은 `blockUser`/`unblockUser({targetUid})` Callable만 씁니다. 차단 기록 `users/{uid}/blockedUsers/{blockedUid}`는 본인만 읽고, 검색·요청 생성·수락은 양방향 차단 쌍을 제외합니다. 차단 시 두 사람 사이 대기 요청을 일반 거절·취소와 똑같이 정리하고(상대에게 차단 사실 비공개), 기존 채팅은 기록을 유지한 채 서버 전용 `chatRooms/{roomId}/blocks`로 새 메시지만 막습니다. 상세는 [`docs/BT-046.md`](./docs/BT-046.md)를 따릅니다.
-- 신고(BT-051)는 `submitReport` Callable만 저장하며, `reports` 기록은 신고자·대상을 포함한 일반 사용자에게 공개하지 않습니다. 같은 매칭은 한 번만 신고할 수 있고, '함께 차단'을 고르면 신고 뒤 차단까지 합니다. 상세는 [`docs/BT-051.md`](./docs/BT-051.md)를 따릅니다.
+- 신고(BT-051)는 `submitReport` Callable만 저장하며, `reports` 기록은 신고자·대상을 포함한 일반 사용자에게 공개하지 않습니다. 같은 매칭은 한 번만 신고할 수 있고, '함께 차단'을 고르면 신고 뒤 차단까지 합니다. 신고 처리는 앱 화면 없이 담당자 전용 도구로 `SUBMITTED → RESOLVED/DISMISSED`를 기록하고, 처리 완료 1년 뒤 정리합니다(처리 전 신고는 보존, 정리 작업은 운영 미활성, #178). 탈퇴 처리 기록은 후기·채팅의 탈퇴 표시로도 쓰여 보완 전까지 지우지 않습니다. 상세는 [`docs/BT-051.md`](./docs/BT-051.md)를 따릅니다.
 - 회원 탈퇴(BT-045)는 `deleteAccount()` Callable이 처리합니다. 내 프로필·시간표·공강·설정·사진 등 개인 데이터를 삭제하고 대기 요청·진행 매칭을 정리한 뒤 채팅방에서 나가며, 마지막에 Auth 계정을 지웁니다. 상대에게 남는 요청·매칭 기록과 메시지는 UID만 남겨 보존합니다. 같은 학교 이메일로 다시 가입하면 새 계정입니다. 상세는 [`docs/BT-045.md`](./docs/BT-045.md)를 따릅니다.
 
 더 구체적인 역할별 데이터·상태 변경 경계 및 AI 에이전트 작업 규칙은 [`AGENTS.md`](./AGENTS.md)를 참고하세요.

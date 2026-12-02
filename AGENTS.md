@@ -68,7 +68,7 @@
 - 매칭 상태: `ACTIVE`, `ENDED`.
 - BT-038 종료·후기 자격·방 상태 복구 및 BT-043/044 인수인계는 `docs/BT-038.md`를 따른다. `roomStateJobs`는 서버 전용이며 종료는 채팅 쓰기 권한을 변경하지 않는다.
 - BT-033부터 개별 matchId와 실제 chatRoomId를 구분합니다. 서버 전용 chatPairs/chatLinkJobs, 현재 참여자 읽기 전용 chatRoomLinks 및 방의 archived/writable 계약은 `docs/BT-034.md`를 따릅니다. 여러 약속의 대표·종료/후기 선택과 비활성 MessageComposer는 `docs/BT-035.md`의 제공 컴포넌트를 재사용합니다.
-- 둘 다 나간 방은 목록 hidden·멤버 제거로 양측 접근을 차단하고 서버에만 보관한다. 보관 기간·최종 삭제는 신고 담당·SM 후속 합의 전 자동 실행하지 않는다. 한 명 이탈 방의 남은 사람 읽기 권한은 유지한다.
+- 둘 다 나간 방은 목록 hidden·멤버 제거로 양측 접근을 차단하고 서버에만 보관한다. 보관 기간은 `chatRoomLinks.bothLeftAt`(없으면 `updatedAt`) 기준 30일, 두 사람 사이 신고가 있으면 제외(#175, `docs/BT-043.md` 6장). 정리는 `CHAT_PURGE_MODE=log`(대상만 로그)로만 운영하고, `delete` 전환은 신고 담당·SM 합의 전 하지 않는다. 한 명 이탈 방의 남은 사람 읽기 권한은 유지한다.
 - 서버가 요청 수락/거절/취소를 검증하고 **동시 수락과 상충 요청**을 트랜잭션/멱등 처리로 보호합니다.
 - 매칭 자동 종료는 **확정된 겹침 시간 종료 시점**을 기준으로 하며, 채팅 옵션의 수동 종료도 지원합니다.
 - **ACTIVE 매칭은 채팅방 나가기 불가**. **ENDED 이후에만 나가기 허용**. 매칭 종료 후에도 채팅을 계속 사용할 수 있으며, 종료 이벤트로 기록을 삭제하거나 전송을 막지 않습니다.
@@ -153,6 +153,7 @@ aiUsage/{uid}_{YYYY-MM-DD}
 matchScores/{searcherUid}_{candidateUid}
 placeRecommendations/{matchId}   # BT-042 서버 전용(규칙 없음 = 앱 접근 거부), docs/BT-042.md
 chatLeaveJobs/{chatRoomId}_{uid}   # BT-043 서버 전용(Rules 읽기·쓰기 거부), 나가기 복구 작업, docs/BT-043.md
+chatPurgeState/cursor   # #175 서버 전용(Rules 읽기·쓰기 거부), 둘 다 나간 방 정리 진행 위치, docs/BT-043.md 6장
 
 Realtime Database
 chatRooms/{chatRoomId}/members/{uid}
@@ -183,7 +184,7 @@ userChatRooms/{uid}/{chatRoomId}
 | 탈퇴 계약 | `deleteAccount()`(입력 없음, 토큰 UID만): 검색 제외 → 대기 요청 `terminalReason=ACCOUNT_DELETED` 정리 → ACTIVE 매칭 `ENDED`·`endReason=ACCOUNT_DELETED`·`reviewEligible=false` → 채팅방 나가기(보관, 메시지 유지) → 개인 데이터·Storage·`userChatRooms/{uid}` 삭제 → Auth 삭제. 상대 기록(요청·매칭 스냅샷)은 UID만 남겨 보존. 서버 전용 `accountDeletions/{uid}`로 이어하기. #132: 매칭 종료는 BT-038처럼 `chatPairs.stateRevision`·`roomStateJobs`, 방 나가기는 BT-043 `chatPairs` lease와 `chatLeaveJobs`(lease 중이면 `CHAT_LINK_BUSY`로 미룸), 알림 기기 토큰·설정·공강 알림 예약 삭제와 대기·전송 중 푸시 `SKIPPED`. 계약은 `docs/BT-045.md` |
 | `reviews` | BT-044: `reviews/{matchId}_{authorUid}` = `matchId`·`authorUid`·`targetUid`·`satisfaction`(BAD/GOOD/GREAT)·`keywords`(enum 이름)·`comment`(100자, 없으면 null)·`createdAt`. 매칭·작성자당 1건, 수정·삭제 없음. **서버 전용**(Rules 규칙 없음): `submitReview({matchId, satisfaction, keywords, comment})`가 참여자·ENDED·`reviewEligible === true`·상대 `accountDeletions` 없음을 확인하고, `getMatchReview({matchId})`는 내 후기는 항상, 상대 후기는 내 후기가 있을 때만 돌려줌. 계약은 `docs/BT-044.md` |
 | `reports` | 참여·작성 권한, 개인정보 최소 수집 |
-| 신고 계약 | `submitReport({targetUid, matchId|null, reasons, detail, alsoBlock})`만 저장. `reports/{reportId}`(신고자·대상 UID·matchId·사유·직접 입력 ≤500자·status·createdAt)는 일반 사용자 읽기·쓰기 모두 거부. 같은 신고자·대상·매칭당 1건(`ALREADY_REPORTED`). matchId가 있으면 두 사람이 참여자여야 함. 함께 차단은 BT-046 차단 서비스. 계약은 `docs/BT-051.md` |
+| 신고 계약 | `submitReport({targetUid, matchId|null, reasons, detail, alsoBlock})`만 저장. `reports/{reportId}`(신고자·대상 UID·matchId·사유·직접 입력 ≤500자·status·createdAt)는 일반 사용자 읽기·쓰기 모두 거부. 같은 신고자·대상·매칭당 1건(`ALREADY_REPORTED`). matchId가 있으면 두 사람이 참여자여야 함. 함께 차단은 BT-046 차단 서비스. #178: 처리는 서버 전용 도구로만 `status` `SUBMITTED`→`RESOLVED`/`DISMISSED`·`resolutionCode`·`resolvedAt`(완료 상태 변경 불가), 보관 정리는 처리 완료 1년 뒤 삭제·`SUBMITTED` 보존(기본 log, 운영 미활성). `accountDeletions`는 후기 `PARTNER_DELETED`·채팅 `assertNoDeletion`의 탈퇴 표시라 그 경로 보완 전까지 지우지 않음(`HOLD_DEPENDENTS`). 계약은 `docs/BT-051.md` |
 | `aiUsage` | BT-024 Gemini 게이트웨이의 사용자별 하루 호출 수(`uid`, `date`, `counts.{task}`, `lastCalledAtMs.{task}`, `total`, `updatedAt`). 날짜는 `Asia/Seoul`. **서버 전용**: Admin SDK만 쓰고 Rules는 앱 읽기·쓰기 모두 거부. 계약은 `docs/BT-024.md` |
 | `matchScores` | BT-028 AI 점수 캐시(`searcherUid`, `candidateUid`, `inputHash`, `score`, `reasons`, `suggestedActivity`, `expiresAt`, `updatedAt`). **서버 전용**: Rules에 규칙이 없어 앱 읽기·쓰기 모두 거부. 계약은 `docs/BT-028.md` |
 

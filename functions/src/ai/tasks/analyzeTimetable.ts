@@ -2,6 +2,7 @@ import { logger } from "firebase-functions";
 import { z } from "zod";
 import { AiError } from "../errors";
 import type { ModelRequest } from "../gemini";
+import { taskEnv } from "../gateway";
 import type { AiContext, AiDeps, AiTask, StoredImage } from "../types";
 import { text } from "./shared";
 
@@ -58,6 +59,39 @@ const output = z
 export type AnalyzeTimetableInput = z.infer<typeof input>;
 export type AnalyzeTimetableOutput = z.infer<typeof output>;
 
+/** 틀린 수업을 빼고 나머지를 돌려줄 때 warnings 에 한 번 넣는 문장. */
+export const PARTIAL_COURSES_WARNING = "일부 수업을 읽지 못했습니다.";
+const MAX_COURSES = 60;
+const MAX_WARNINGS = 20;
+
+/** 수업 하나가 형식(스키마)과 규칙(시작 < 종료, 실제 이미지 번호)을 모두 지키는지. */
+function isValidCourse(raw: unknown, imageCount: number): boolean {
+  const parsed = course.safeParse(raw);
+  return parsed.success && parsed.data.startMinute < parsed.data.endMinute && parsed.data.sourceImageIndex < imageCount;
+}
+
+/** warnings 에 문장을 한 번만 넣는다. 이미 최대 개수면 마지막 하나를 바꾼다. warnings 가 배열이 아니면 그대로 둔다. */
+export function addWarningOnce(warnings: unknown, sentence: string): unknown {
+  if (!Array.isArray(warnings) || warnings.includes(sentence)) return warnings;
+  return [...warnings.slice(0, MAX_WARNINGS - 1), sentence];
+}
+
+/**
+ * 수업별 검사. 틀린 수업만 빼고, 하나라도 뺐으면 warnings 에 {@link PARTIAL_COURSES_WARNING} 을 한 번 넣는다.
+ * 원래 수업이 있었는데 남은 수업이 0개면 AI_INVALID_OUTPUT(재시도 대상). 원래 0개인 응답, 수업 60개 초과,
+ * 최상위 구조가 틀린 응답은 손대지 않고 그대로 돌려줘 output 스키마가 지금처럼 거부·통과시키게 한다.
+ */
+export function keepValidCourses(raw: unknown, imageCount: number): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const root = raw as Record<string, unknown>;
+  const list = root.courses;
+  if (!Array.isArray(list) || list.length === 0 || list.length > MAX_COURSES) return raw;
+  const valid = list.filter((c) => isValidCourse(c, imageCount));
+  if (valid.length === list.length) return raw;
+  if (valid.length === 0) throw new AiError("AI_INVALID_OUTPUT", "no valid course", { transient: true });
+  return { ...root, courses: valid, warnings: addWarningOnce(root.warnings, PARTIAL_COURSES_WARNING) };
+}
+
 /** 모델 지시. 이미지 안의 글자는 데이터로만 다룬다. 경로·UID 는 모델에 보내지 않는다. */
 export const PROMPT = [
   "너는 한국 대학교 시간표 이미지(학교 포털 캡처, 시간표 앱 화면, 표)에서 수업 블록만 뽑아 JSON 으로 돌려준다.",
@@ -84,6 +118,174 @@ export const PROMPT = [
   "warnings: 최상위에만 두는 짧은 일반 안내 문장(최대 20개). 시간표가 아니거나 수업이 없으면 courses 는 빈 배열, warnings 에 \"시간표를 찾을 수 없습니다.\"를 넣는다.",
   "학생 이름·학번 등 개인정보는 어디에도 쓰지 않는다. courses 는 최대 60개.",
 ].join("\n");
+
+/** 출력 형식 선택(작업 7). compact 면 수업을 한 줄 문자열로 받아 출력 토큰을 줄인다. 기본 full 은 지금과 같다. */
+export const FORMAT_ENV = "ANALYZE_TIMETABLE_FORMAT";
+
+function compactEnabled(deps: AiDeps): boolean {
+  return taskEnv(deps, FORMAT_ENV)?.toLowerCase() === "compact";
+}
+
+/** compact 응답 스키마: 수업 한 줄 = "이름|요일|시작 HH:MM|종료 HH:MM|건물|강의실|신뢰도|이미지번호" */
+const compactOutput = z
+  .object({
+    lines: z.array(z.string()),
+    warnings: z.array(z.string()),
+  })
+  .strict();
+
+/** PROMPT 의 한 줄을 바꾼다. 줄이 없으면(PROMPT 가 바뀌어 맞지 않으면) 모듈을 읽을 때 바로 실패한다. */
+function replaceLine(lines: string[], prefix: string, next: string | string[]): void {
+  const at = lines.findIndex((line) => line.startsWith(prefix));
+  if (at < 0) throw new Error(`analyzeTimetable prompt has no line: ${prefix}`);
+  lines.splice(at, 1, ...(Array.isArray(next) ? next : [next]));
+}
+
+/**
+ * compact 형식 지시. 기존 PROMPT 를 복사해 분 단위 시각 지시를 HH:MM 지시로 바꾸고 줄 형식 설명을 붙인다.
+ * 눈금 읽기·신뢰도 지침은 그대로다. 기존 PROMPT 는 바꾸지 않는다.
+ */
+export const COMPACT_PROMPT = compactPrompt(PROMPT);
+
+function compactPrompt(prompt: string): string {
+  const lines = prompt.split("\n");
+  replaceLine(lines, "각 수업 블록(courses 의 한 항목):", "각 수업 블록(lines 의 한 줄)의 값:");
+  replaceLine(lines, "- startMinute, endMinute:",
+    "- 시작·종료 시각: 24시간제 HH:MM(예: 09:00, 10:15, 13:30). 종료 시각은 끝나는 시각이며 그 시각은 포함하지 않는다. 자정에 끝나면 24:00.");
+  replaceLine(lines, "- 위 8개 필드만 쓴다.", "- 한 줄에 아래 8칸만 쓴다. 줄 안에 warnings 같은 다른 내용을 넣지 않는다.");
+  replaceLine(lines, "warnings: 최상위에만", "warnings: 최상위에만 두는 짧은 일반 안내 문장(최대 20개). 시간표가 아니거나 수업이 없으면 lines 는 빈 배열, warnings 에 \"시간표를 찾을 수 없습니다.\"를 넣는다.");
+  replaceLine(lines, "학생 이름·학번 등 개인정보는", [
+    "학생 이름·학번 등 개인정보는 어디에도 쓰지 않는다. lines 는 최대 60줄.",
+    "",
+    "출력 형식: {\"lines\": string[], \"warnings\": string[]}. lines 의 한 줄이 수업 블록 하나이며 다음 8칸을 | 로 잇는다.",
+    "이름|요일(1~7)|시작 HH:MM|종료 HH:MM|건물|강의실|신뢰도(0~1, 소수 첫째 자리)|이미지번호",
+    "예: 과목명|3|13:00|14:15||E302|0.9|0",
+    "건물이나 강의실이 없으면 그 칸을 비운다(빈 칸). 이름에 | 가 있으면 공백으로 바꾼다. 칸 앞뒤에 공백을 넣지 않는다.",
+  ]);
+  return lines.join("\n");
+}
+
+const HH_MM = /^(\d{1,2}):(\d{2})$/;
+
+/** "HH:MM" → 자정부터의 분. 형식이 틀리면 undefined. 24:00 은 1440(그 밖의 범위는 output 스키마가 거부한다). */
+export function toMinute(value: string): number | undefined {
+  const match = HH_MM.exec(value.trim());
+  if (!match) return undefined;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (minute > 59) return undefined;
+  return hour * 60 + minute;
+}
+
+const INTEGER = /^\d+$/;
+const DECIMAL = /^\d+(\.\d+)?$/;
+
+/** compact 한 줄 → 수업 객체. 형식이 틀리면 null(수업별 검사가 그 수업만 버린다). */
+export function fromCompactLine(line: unknown): Record<string, unknown> | null {
+  if (typeof line !== "string") return null;
+  const cells = line.split("|").map((cell) => cell.trim());
+  if (cells.length !== 8) return null;
+  const [name, day, start, end, building, room, confidence, image] = cells;
+  const startMinute = toMinute(start);
+  const endMinute = toMinute(end);
+  if (!INTEGER.test(day) || !INTEGER.test(image) || !DECIMAL.test(confidence)) return null;
+  if (startMinute === undefined || endMinute === undefined) return null;
+  return {
+    name,
+    dayOfWeek: Number(day),
+    startMinute,
+    endMinute,
+    building: building || null,
+    room: room || null,
+    confidence: Number(confidence),
+    sourceImageIndex: Number(image),
+  };
+}
+
+/**
+ * compact 응답 → 기존 output 형태({courses, warnings}). 줄마다 수업으로 바꾸고, 틀린 줄은 null 로 남겨 수업별 검사(작업 5)가
+ * 그 수업만 버리게 한다. lines 가 배열이 아니면 courses 없이 돌려줘 output 스키마가 거부하게 한다. 다른 최상위 키도 그대로 넘긴다.
+ */
+export function fromCompact(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const { lines, ...rest } = raw as Record<string, unknown>;
+  // lines 가 없거나 배열이 아니면 courses 를 비워(undefined) full 형태 응답이 섞여 들어와도 거부되게 한다.
+  return { ...rest, courses: Array.isArray(lines) ? lines.map(fromCompactLine) : undefined };
+}
+
+/** 기존 PROMPT 에서 여러 이미지를 가정한 줄(sourceImageIndex 지침). 한 장 호출에서는 {@link SINGLE_IMAGE_SOURCE_LINE} 으로 바꾼다. */
+const MULTI_IMAGE_SOURCE_LINE_PREFIX = "- sourceImageIndex:";
+const SINGLE_IMAGE_SOURCE_LINE = "- sourceImageIndex: 이미지가 1장이므로 항상 0.";
+
+/** 이미지 1장만 보내는 장별 호출의 지시. 기존 PROMPT 와 같고 이미지 번호·여러 이미지 지침만 "이미지 1장"으로 바꾼다. */
+export const SINGLE_IMAGE_PROMPT = singleImagePrompt(PROMPT);
+/** compact 형식의 한 장 지시 */
+export const COMPACT_SINGLE_IMAGE_PROMPT = singleImagePrompt(COMPACT_PROMPT);
+
+function singleImagePrompt(prompt: string): string {
+  const lines = prompt.split("\n");
+  const at = lines.findIndex((line) => line.startsWith(MULTI_IMAGE_SOURCE_LINE_PREFIX));
+  if (at < 0) throw new Error("analyzeTimetable prompt has no sourceImageIndex line");
+  lines[at] = SINGLE_IMAGE_SOURCE_LINE;
+  return lines.join("\n");
+}
+
+/** 장별 동시 인식 끄기(기본 켜짐). off 면 지금처럼 모든 이미지를 한 번에 보낸다. */
+export const PARALLEL_ENV = "ANALYZE_TIMETABLE_PARALLEL";
+/** 장별 호출 중 일부가 실패했을 때 warnings 에 한 번 넣는 문장. */
+export const PARTIAL_IMAGES_WARNING = "일부 이미지를 읽지 못했습니다.";
+
+function parallelEnabled(deps: AiDeps): boolean {
+  const value = taskEnv(deps, PARALLEL_ENV)?.toLowerCase();
+  return !(value === "off" || value === "false" || value === "0");
+}
+
+/** 응답의 수업마다 sourceImageIndex 를 index 로 바꾼다(모델이 준 값은 믿지 않는다). 구조가 다르면 그대로 둔다. */
+function withSourceIndex(raw: unknown, index: number): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const root = raw as Record<string, unknown>;
+  if (!Array.isArray(root.courses)) return raw;
+  const courses = root.courses.map((c) =>
+    c && typeof c === "object" && !Array.isArray(c) ? { ...(c as Record<string, unknown>), sourceImageIndex: index } : c);
+  return { ...root, courses };
+}
+
+/** 장별 응답 하나를 검사한다: 수업별 검사(작업 5) → output 스키마. 틀리면 AI_INVALID_OUTPUT(그 장만 재시도). */
+export function parseImagePart(raw: unknown, index: number): AnalyzeTimetableOutput {
+  const kept = keepValidCourses(withSourceIndex(raw, 0), 1);
+  const parsed = output.safeParse(kept);
+  if (!parsed.success) throw new AiError("AI_INVALID_OUTPUT", "output schema", { transient: true });
+  return { ...parsed.data, courses: parsed.data.courses.map((c) => ({ ...c, sourceImageIndex: index })) };
+}
+
+/**
+ * 장별 결과를 이미지 순서대로 합친다. 같은 수업의 중복 정리는 앱이 한다. 안내 문장은 같은 문장을 한 번만 둔다.
+ * 실패한 장이 있으면 {@link PARTIAL_IMAGES_WARNING}. 합친 수업이 60개를 넘으면 앞의 60개만 두고 {@link PARTIAL_COURSES_WARNING}.
+ */
+export function mergeImageParts(parts: Array<AnalyzeTimetableOutput | undefined>): AnalyzeTimetableOutput {
+  const done = parts.filter((p): p is AnalyzeTimetableOutput => p !== undefined);
+  let courses = done.flatMap((p) => p.courses);
+  let warnings: string[] = [...new Set(done.flatMap((p) => p.warnings))].slice(0, MAX_WARNINGS);
+  if (courses.length > MAX_COURSES) {
+    courses = courses.slice(0, MAX_COURSES);
+    warnings = addWarningOnce(warnings, PARTIAL_COURSES_WARNING) as string[];
+  }
+  if (done.length < parts.length) warnings = addWarningOnce(warnings, PARTIAL_IMAGES_WARNING) as string[];
+  return { courses, warnings };
+}
+
+/** 장별 호출 요청 하나(이미지 1장). */
+function imageRequest(bytes: Buffer, compact: boolean): ModelRequest {
+  return {
+    systemInstruction: compact ? COMPACT_SINGLE_IMAGE_PROMPT : SINGLE_IMAGE_PROMPT,
+    contents: [{ role: "user", parts: [{ text: "시간표 이미지 1장." }, { inlineData: { mimeType: JPEG_CONTENT_TYPE, data: bytes.toString("base64") } }] }],
+    temperature: 0,
+    maxOutputTokens: MAX_OUTPUT_TOKENS,
+  };
+}
+
+/** 출력(60개 × 약 80토큰)과 생각 토큰을 함께 센다. 5장 한 호출에서 생각만 7,860토큰을 써 8192 에서 잘린 적이 있다(#146). */
+const MAX_OUTPUT_TOKENS = 16_384;
 
 /** authorize 에서 읽은 이미지. buildRequest 가 꺼내 쓰고 지운다. 요청이 끝나면 ctx 와 함께 사라진다. */
 const imageCache = new WeakMap<AiContext, Buffer[]>();
@@ -167,13 +369,23 @@ export const analyzeTimetableTask: AiTask<AnalyzeTimetableInput, AnalyzeTimetabl
   // 400 "too many states for serving" 으로 거부한다(2026-11-18 운영 1회, 로컬 재현). 구조만 보내고
   // 범위·길이·개수는 위 output 스키마와 verify 가 검사한다.
   geminiSchema: "typesOnly",
-  geminiOptions: { modelEnv: "GEMINI_MODEL_ANALYZE_TIMETABLE", mediaResolution: "ULTRA_HIGH", thinkingLevel: "LOW" },
+  // 실험용: ANALYZE_TIMETABLE_RESOLUTION·ANALYZE_TIMETABLE_THINKING 이 올바른 값이면 기본값(ULTRA_HIGH·LOW)을 덮어쓴다.
+  geminiOptions: {
+    modelEnv: "GEMINI_MODEL_ANALYZE_TIMETABLE",
+    mediaResolution: "ULTRA_HIGH",
+    thinkingLevel: "LOW",
+    mediaResolutionEnv: "ANALYZE_TIMETABLE_RESOLUTION",
+    thinkingLevelEnv: "ANALYZE_TIMETABLE_THINKING",
+    // 실험용 헤지(작업 9): 기본 0 = 끔
+    hedgeMsEnv: "ANALYZE_TIMETABLE_HEDGE_MS",
+  },
   authorize: async ({ imagePaths }, ctx, deps) => {
     checkPaths(imagePaths, ctx.uid);
     // mock 모드(에뮬레이터·앱 개발)는 Storage 를 읽지 않는다.
     if (deps.mode !== "live") return;
     imageCache.set(ctx, await readImages(imagePaths, ctx, deps));
   },
+  normalizeOutput: (raw, { imagePaths }) => keepValidCourses(raw, imagePaths.length),
   verify: (out, { imagePaths }) => {
     for (const c of out.courses) {
       if (c.startMinute >= c.endMinute || c.sourceImageIndex >= imagePaths.length) {
@@ -195,14 +407,22 @@ export const analyzeTimetableTask: AiTask<AnalyzeTimetableInput, AnalyzeTimetabl
       warnings: last > 0 ? ["여러 이미지에서 같은 수업이 발견되었습니다."] : [],
     };
   },
+  // ANALYZE_TIMETABLE_FORMAT=compact 면 수업을 한 줄 문자열로 받는다(출력 토큰 절약). 기본 full 은 지금과 같다.
+  modelOutput: compactOutput,
+  fromModel: (raw) => fromCompact(raw),
+  useModelOutput: compactEnabled,
+  // 이미지 2장 이상이면 한 장씩 따로 동시에 부른다(가장 느린 한 장의 시간). 1장이거나 ANALYZE_TIMETABLE_PARALLEL=off 면 한 번 호출.
+  parallel: {
+    requests: async ({ imagePaths }, ctx, deps) => {
+      if (imagePaths.length < 2 || !parallelEnabled(deps)) return null;
+      const compact = compactEnabled(deps);
+      return (await takeImages(imagePaths, ctx, deps)).map((bytes) => imageRequest(bytes, compact));
+    },
+    part: (raw, index) => parseImagePart(raw, index),
+    merge: (parts) => mergeImageParts(parts),
+  },
   buildRequest: async ({ imagePaths }, ctx, deps): Promise<ModelRequest> => {
-    let images = imageCache.get(ctx);
-    imageCache.delete(ctx);
-    // authorize 를 거치지 않은 호출(이론상 없음)도 같은 검사를 거친다.
-    if (!images) {
-      checkPaths(imagePaths, ctx.uid);
-      images = await readImages(imagePaths, ctx, deps);
-    }
+    const images = await takeImages(imagePaths, ctx, deps);
     const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
       { text: `시간표 이미지 ${images.length}장. 각 이미지 앞의 번호가 sourceImageIndex 다.` },
     ];
@@ -211,11 +431,19 @@ export const analyzeTimetableTask: AiTask<AnalyzeTimetableInput, AnalyzeTimetabl
       parts.push({ inlineData: { mimeType: JPEG_CONTENT_TYPE, data: bytes.toString("base64") } });
     });
     return {
-      systemInstruction: PROMPT,
+      systemInstruction: compactEnabled(deps) ? COMPACT_PROMPT : PROMPT,
       contents: [{ role: "user", parts }],
       temperature: 0,
-      // 출력(60개 × 약 80토큰)과 생각 토큰을 함께 센다. 5장 한 호출에서 생각만 7,860토큰을 써 8192 에서 잘린 적이 있다(#146).
-      maxOutputTokens: 16_384,
+      maxOutputTokens: MAX_OUTPUT_TOKENS,
     };
   },
 };
+
+/** authorize 에서 읽어 둔 이미지를 꺼낸다(한 번만 읽는다). 없으면(authorize 를 거치지 않은 호출, 이론상 없음) 같은 검사를 거쳐 읽는다. */
+async function takeImages(imagePaths: string[], ctx: AiContext, deps: AiDeps): Promise<Buffer[]> {
+  const cached = imageCache.get(ctx);
+  imageCache.delete(ctx);
+  if (cached) return cached;
+  checkPaths(imagePaths, ctx.uid);
+  return readImages(imagePaths, ctx, deps);
+}
