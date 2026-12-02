@@ -86,7 +86,7 @@ public class AccountSwitchDeviceTest {
     }
 
     @Test public void emailLinkContract() throws Exception {
-        String email = "bt054-link-" + run + "@school.ac.kr";
+        String email = "bt054-link-" + run + "@kookmin.ac.kr";
 
         // 대학 도메인이 아니면 링크를 보내지 않는다.
         assertEquals(AuthRepository.Failure.INVALID_EMAIL, send("bt054-" + run + "@gmail.com").failure);
@@ -108,7 +108,7 @@ public class AccountSwitchDeviceTest {
         assertNull(send(email).failure);
         String second = latestLink(email);
         assertEquals(AuthRepository.Failure.EMAIL_MISMATCH,
-                verify("bt054-other-" + run + "@school.ac.kr", second).failure);
+                verify("bt054-other-" + run + "@kookmin.ac.kr", second).failure);
         assertNull(auth.getCurrentUser());
 
         // 링크가 아닌 주소는 서버에 보내기 전에 거부한다.
@@ -122,7 +122,7 @@ public class AccountSwitchDeviceTest {
     }
 
     @Test public void reloginShowsOnlyTheCurrentAccount() throws Exception {
-        String a = signInWithLink("bt054-a-" + run + "@school.ac.kr");
+        String a = signInWithLink("bt054-a-" + run + "@kookmin.ac.kr");
         seedProfile(a, "계정에이");
         String requestId = "0054" + run + "0".repeat(52); // 64자 16진수 형식
         seedRequest(requestId, a);
@@ -140,7 +140,7 @@ public class AccountSwitchDeviceTest {
             waitUntil(() -> auth.getCurrentUser() == null, "로그아웃되어야 한다");
         }
 
-        String b = signInWithLink("bt054-b-" + run + "@school.ac.kr");
+        String b = signInWithLink("bt054-b-" + run + "@kookmin.ac.kr");
         assertNotEquals(a, b);
         seedProfile(b, "계정비");
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {

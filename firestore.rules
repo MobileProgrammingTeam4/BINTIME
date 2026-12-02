@@ -15,7 +15,7 @@ service cloud.firestore {
     }
 
     // #135: 인증된 학교 이메일 계정. 앱(auth/EmailVerificationState.java)·서버(functions/src/ai/emailPolicy.ts,
-    // ALLOWED_EMAIL_SUFFIXES=.ac.kr,.edu)와 같은 판단이다. Rules는 Functions 환경 설정을 읽을 수 없어
+    // ALLOWED_EMAIL_SUFFIXES=kookmin.ac.kr)와 같은 판단이다. 국민대 한정(2026-12-02 SM 결정): @kookmin.ac.kr 만, 하위 도메인 거부. Rules는 Functions 환경 설정을 읽을 수 없어
     // 도메인을 여기에 같이 적는다. 바꿀 때는 storage.rules·.env.*·앱 정규식을 함께 바꾼다
     // (functions/test/schoolEmailRulesParity.test.ts 가 어긋남을 잡는다).
     // 판단 근거는 Auth 토큰뿐이다. 클라이언트가 쓴 users/publicProfiles 필드는 쓰지 않는다.
@@ -23,7 +23,7 @@ service cloud.firestore {
       return signedIn()
           && request.auth.token.email_verified == true
           && request.auth.token.email is string
-          && request.auth.token.email.lower().matches('^[a-z0-9._%+-]+@[a-z0-9.-]+[.](ac[.]kr|edu)$');
+          && request.auth.token.email.lower().matches('^[a-z0-9._%+-]+@kookmin[.]ac[.]kr$');
     }
 
     // 앱 ProfileValidator 와 같은 필수값·길이 제한 (닉네임 1~10자, 학과 필수, 소개 150자 이하)

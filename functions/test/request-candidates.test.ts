@@ -40,10 +40,10 @@ describe("BT-019 요청 직전 공강 원본 검증", () => {
 });
 
 describe("BT-019 학교 이메일 자격", () => {
-  const school = { email: "test@school.ac.kr", email_verified: true };
+  const school = { email: "test@kookmin.ac.kr", email_verified: true };
   it.each([{ ...school, email_verified: false }, { ...school, email: "test@gmail.com" }, {}])(
     "미인증/비학교/이메일 누락은 저장소를 호출하지 않는다", async token => {
-      const callable = createRequestCallable(() => { throw Error("must not read database"); }, () => [".ac.kr"]);
+      const callable = createRequestCallable(() => { throw Error("must not read database"); }, () => ["kookmin.ac.kr"]);
       await expect(callable.run({ auth: { uid: "me", token }, data: {} } as never)).rejects.toMatchObject({
         code: "permission-denied", details: { reason: "PERMISSION_DENIED" },
       });
@@ -53,16 +53,16 @@ describe("BT-019 학교 이메일 자격", () => {
     await expect(callable.run({ auth: { uid: "me", token: school }, data: {} } as never)).rejects.toMatchObject({ code: "permission-denied" });
   });
   it("검증된 학교 계정만 토큰 UID를 서비스에 넘긴다", async () => {
-    const callable = createRequestCallable(() => ({ create: async (uid: string) => ({ fromUid: uid }) }) as RequestService, () => [".ac.kr"]);
+    const callable = createRequestCallable(() => ({ create: async (uid: string) => ({ fromUid: uid }) }) as RequestService, () => ["kookmin.ac.kr"]);
     const data = { candidateId: "peer", clientRequestId: "c441f472-1d6c-4ba3-87ee-f0554b87da22" };
     expect(await callable.run({ auth: { uid: "me", token: school }, data } as never)).toEqual({ fromUid: "me" });
   });
 });
 
 describe("BT-020 취소 Callable 자격", () => {
-  it.each([undefined, { uid: "me", token: {} }, { uid: "me", token: { email: "me@school.ac.kr", email_verified: false } }])(
+  it.each([undefined, { uid: "me", token: {} }, { uid: "me", token: { email: "me@kookmin.ac.kr", email_verified: false } }])(
     "미로그인·학교 이메일 미확인은 저장소 전에 거절한다", async auth => {
-      const callable = cancelRequestCallable(() => { throw Error("must not access database"); }, () => [".ac.kr"]);
+      const callable = cancelRequestCallable(() => { throw Error("must not access database"); }, () => ["kookmin.ac.kr"]);
       await expect(callable.run({ auth, data: { requestId: "request" } } as never)).rejects.toMatchObject({
         code: auth ? "permission-denied" : "unauthenticated",
       });

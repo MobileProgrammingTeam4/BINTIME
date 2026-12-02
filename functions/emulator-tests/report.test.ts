@@ -25,9 +25,9 @@ const reports = () => new ReportService(db, () => new Date(NOW));
 const blocks = () => new BlockService(db, rtdb, () => new Date(NOW));
 const input = (over: Partial<ReportInput> = {}): ReportInput =>
   ({ targetUid: OTHER, matchId: MATCH, reasons: ["NO_SHOW"], detail: null, alsoBlock: false, ...over });
-const auth = (uid: string) => ({ uid, token: { email: `${uid}@school.ac.kr`, email_verified: true } });
+const auth = (uid: string) => ({ uid, token: { email: `${uid}@kookmin.ac.kr`, email_verified: true } });
 const callable = (blockService: Pick<BlockService, "block"> = blocks()) =>
-  createReportCallable(() => ({ reports: reports(), blocks: blockService }), () => [".ac.kr"]);
+  createReportCallable(() => ({ reports: reports(), blocks: blockService }), () => ["kookmin.ac.kr"]);
 
 describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_DATABASE_EMULATOR_HOST)("BT-051 신고 접수", () => {
   beforeAll(async () => {

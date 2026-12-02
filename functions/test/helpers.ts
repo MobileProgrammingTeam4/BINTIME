@@ -57,7 +57,7 @@ export function makeDeps(options: {
     sleep: async (ms) => {
       sleeps.push(ms);
     },
-    allowedEmailSuffixes: options.allowedEmailSuffixes ?? [".ac.kr", ".edu"],
+    allowedEmailSuffixes: options.allowedEmailSuffixes ?? ["kookmin.ac.kr"],
     readImage: async () => { throw new Error("readImage is not configured in this test"); },
     usageStore,
     client,

@@ -20,9 +20,10 @@ public class EmailVerificationState implements Serializable {
         VERIFIED          // 인증 성공 및 로그인 완료
     }
 
-    // 허용 대학교 이메일 도메인 패턴 (.ac.kr, .edu 등)
+    // 허용 학교 이메일: 국민대학교(@kookmin.ac.kr)만, 하위 도메인 거부 (2026-12-02 SM 결정).
+    // 서버 ALLOWED_EMAIL_SUFFIXES·firestore.rules·storage.rules 와 같은 기준(functions/test/schoolEmailRulesParity.test.ts).
     private static final Pattern UNIVERSITY_EMAIL_PATTERN = Pattern.compile(
-            "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.(ac\\.kr|edu)$",
+            "^[a-zA-Z0-9._%+-]+@kookmin\\.ac\\.kr$",
             Pattern.CASE_INSENSITIVE
     );
 
@@ -86,7 +87,7 @@ public class EmailVerificationState implements Serializable {
 
     /**
      * 학교 이메일 형식 유효성 검증.
-     * .ac.kr 또는 .edu 도메인을 검증합니다.
+     * 국민대학교 이메일(@kookmin.ac.kr)인지 검증합니다.
      */
     public static boolean isValidUniversityEmail(String email) {
         if (email == null || email.trim().isEmpty()) {

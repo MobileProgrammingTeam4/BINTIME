@@ -133,6 +133,6 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_DA
   it("Callable refuses unauthenticated users and client supplied ownership fields", async () => {
     const fn = createEndMatchCallable(service);
     await expect(fn.run({ data: { matchId: id } } as never)).rejects.toMatchObject({ code: "unauthenticated" });
-    await expect(fn.run({ auth: { uid: "a", token: { email: "test@school.ac.kr", email_verified: true } }, data: { matchId: id, uid: "b" } } as never)).rejects.toBeDefined();
+    await expect(fn.run({ auth: { uid: "a", token: { email: "test@kookmin.ac.kr", email_verified: true } }, data: { matchId: id, uid: "b" } } as never)).rejects.toBeDefined();
   });
 });

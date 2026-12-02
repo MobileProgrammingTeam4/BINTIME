@@ -37,7 +37,7 @@ public class RequestReviewRegressionDeviceTest {
         oldSuppression = context.getSharedPreferences("mockNotificationSettings", Context.MODE_PRIVATE).getString("suppressedDate", "");
         new NotificationPreferences(context).suppressToday(true);
         MockAuthRepository auth = MockAuthRepository.shared();
-        String email = "request-review@school.ac.kr";
+        String email = "request-review@kookmin.ac.kr";
         auth.sendSignInLink(email, null); auth.verifySignInLink(email, auth.getIssuedLinkForDemo(), null);
     }
     @After public void restore() {

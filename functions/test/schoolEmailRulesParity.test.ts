@@ -5,6 +5,7 @@ import { isAllowedSchoolEmail, parseAllowedEmailSuffixes } from "../src/ai/email
 /**
  * #135: Rules(isSchoolUser)는 Functions 환경 설정을 읽을 수 없어 학교 도메인을 직접 적는다.
  * firestore.rules·storage.rules·functions/.env.*·앱 정규식이 서로 어긋나지 않는지 확인한다.
+ * 국민대 한정(2026-12-02 SM 결정): 네 곳 모두 @kookmin.ac.kr 정확히 같은 도메인만 허용한다.
  */
 const root = new URL("../../", import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, root), "utf8");
@@ -18,20 +19,33 @@ function rulesPattern(file: string): string {
   return pattern![1];
 }
 
-/** "(ac[.]kr|edu)" → [".ac.kr", ".edu"] */
-function suffixesOf(pattern: string): string[] {
-  const group = pattern.match(/\[\.\]\(([^)]+)\)\$$/);
-  expect(group, `접미사 그룹을 찾지 못함: ${pattern}`).not.toBeNull();
-  return group![1].split("|").map((s) => `.${s.replace(/\[\.\]/g, ".")}`).sort();
+/**
+ * 정규식의 "+@" 뒤 도메인 부분을 ALLOWED_EMAIL_SUFFIXES 형식(점 없는 정확한 도메인)으로 바꾼다.
+ * dot 은 Rules 에서 "[.]", 자바 소스에서 "\\." 로 적는다. "(a|b)" 처럼 여러 개도 읽는다.
+ * 예: "...+@kookmin[.]ac[.]kr$" → ["kookmin.ac.kr"]
+ */
+function domainsOf(pattern: string, dot: string): string[] {
+  const at = pattern.lastIndexOf("+@");
+  expect(at, `"+@" 없음: ${pattern}`).toBeGreaterThan(0);
+  const tail = pattern.slice(at + 2);
+  expect(tail.endsWith("$"), `"$" 로 끝나지 않음: ${pattern}`).toBe(true);
+  const body = tail.slice(0, -1).replace(/^\((.*)\)$/, "$1");
+  const domains = body.split("|").map((s) => s.split(dot).join("."));
+  for (const d of domains) expect(d, `도메인이 아닌 패턴: ${pattern}`).toMatch(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/);
+  return domains.sort();
 }
 
 const firestorePattern = rulesPattern("firestore.rules");
 const storagePattern = rulesPattern("storage.rules");
-const ruleSuffixes = suffixesOf(firestorePattern);
+const ruleDomains = domainsOf(firestorePattern, "[.]");
 
 describe("#135 학교 이메일 Rules 조건 일치", () => {
   it("firestore.rules 와 storage.rules 의 조건이 같다", () => {
     expect(storagePattern).toBe(firestorePattern);
+  });
+
+  it("국민대 이메일(@kookmin.ac.kr)만 허용한다", () => {
+    expect(ruleDomains).toEqual(["kookmin.ac.kr"]);
   });
 
   it("functions/.env.* 의 ALLOWED_EMAIL_SUFFIXES 와 같은 도메인이다", () => {
@@ -40,28 +54,30 @@ describe("#135 학교 이메일 Rules 조건 일치", () => {
     for (const file of envFiles) {
       const line = read(`functions/${file}`).match(/^ALLOWED_EMAIL_SUFFIXES=(.*)$/m);
       expect(line, `${file}: ALLOWED_EMAIL_SUFFIXES 없음`).not.toBeNull();
-      expect(parseAllowedEmailSuffixes(line![1]).sort(), file).toEqual(ruleSuffixes);
+      expect(parseAllowedEmailSuffixes(line![1].trim()).sort(), file).toEqual(ruleDomains);
     }
   });
 
   it("앱 정규식(EmailVerificationState.java)과 같은 도메인이다", () => {
     const java = read("app/src/main/java/com/team4/bintime/auth/EmailVerificationState.java");
-    const group = java.match(/\\\\\.\(([^)]+)\)\$"/);
-    expect(group).not.toBeNull();
-    const appSuffixes = group![1].split("|").map((s) => `.${s.replace(/\\\\\./g, ".")}`).sort();
-    expect(appSuffixes).toEqual(ruleSuffixes);
+    const literal = java.match(/UNIVERSITY_EMAIL_PATTERN = Pattern\.compile\(\s*"([^"]+)"/);
+    expect(literal, "앱 정규식 없음").not.toBeNull();
+    expect(domainsOf(literal![1], "\\\\.")).toEqual(ruleDomains);
   });
 
   it("Rules 정규식은 서버 isAllowedSchoolEmail 과 같은 판단을 한다", () => {
     const rule = new RegExp(firestorePattern);
     const samples = [
-      "student@school.ac.kr", "Student@School.AC.KR", "a.b+c@cs.uni.ac.kr", "x@mit.edu",
-      "outside@example.net", "x@ac.kr", "x@.ac.kr", "x@edu", "x@school.ac.kr.evil.com",
-      "x@schoolac.kr", "x@school.ac.krx", "x@school.edu.com", "a@b@school.ac.kr", "@school.ac.kr",
-      "한글@school.ac.kr", "x@학교.ac.kr", "x!@school.ac.kr",
+      "student@kookmin.ac.kr", "Student@Kookmin.AC.KR", "a.b+c_1%x-y@kookmin.ac.kr",
+      // 하위 도메인·다른 학교·비슷한 도메인은 거부
+      "x@cs.kookmin.ac.kr", "x@school.ac.kr", "x@snu.ac.kr", "x@mit.edu", "outside@example.net",
+      "x@evilkookmin.ac.kr", "x@kookmin-ac.kr", "x@kookminac.kr", "x@kookmin.ac.krx", "x@kookmin.ac.kr.evil.com",
+      "x@ac.kr", "x@.kookmin.ac.kr", "a@b@kookmin.ac.kr", "@kookmin.ac.kr",
+      "한글@kookmin.ac.kr", "x!@kookmin.ac.kr",
     ];
     for (const email of samples) {
-      expect(rule.test(email.toLowerCase()), email).toBe(isAllowedSchoolEmail(email, ruleSuffixes));
+      expect(rule.test(email.toLowerCase()), email).toBe(isAllowedSchoolEmail(email, ruleDomains));
     }
+    expect(samples.filter((e) => rule.test(e.toLowerCase()))).toEqual(samples.slice(0, 3));
   });
 });

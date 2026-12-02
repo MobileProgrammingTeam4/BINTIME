@@ -80,8 +80,8 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("BT-019 Firestore 에뮬�
         const timer = setTimeout(() => { stop(); reject(new Error("snapshot timeout")); }, 10_000);
         const stop = onSnapshot(q, (s) => { if (!s.empty) { clearTimeout(timer); stop(); resolve(s.docs[0].id); } }, reject);
       }));
-    const callable = createRequestCallable(() => service, () => [".ac.kr"]);
-    const result = await callable.run({ auth: { uid: "sender", token: { email: "test@school.ac.kr", email_verified: true } },
+    const callable = createRequestCallable(() => service, () => ["kookmin.ac.kr"]);
+    const result = await callable.run({ auth: { uid: "sender", token: { email: "test@kookmin.ac.kr", email_verified: true } },
       data: { candidateId: "candidate-1", clientRequestId: randomUUID() } } as never);
     expect(await Promise.all(waits)).toEqual([result.id, result.id]);
   });
@@ -97,8 +97,8 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("BT-019 Firestore 에뮬�
         if (canceled) { clearTimeout(timer); stop(); resolve(canceled.id); }
       }, reject);
     }));
-    const callable = cancelRequestCallable(() => service, () => [".ac.kr"]);
-    const canceled = await callable.run({ auth: { uid: "sender", token: { email: "test@school.ac.kr", email_verified: true } }, data: { requestId: original.id } } as never);
+    const callable = cancelRequestCallable(() => service, () => ["kookmin.ac.kr"]);
+    const canceled = await callable.run({ auth: { uid: "sender", token: { email: "test@kookmin.ac.kr", email_verified: true } }, data: { requestId: original.id } } as never);
     expect(canceled).toMatchObject({ ...snapshot, status: "CANCELED", overlapMinutes: 90 });
     expect(await Promise.all(waits)).toEqual([original.id, original.id]);
     expect(await service.cancel("sender", original.id)).toEqual(canceled);
