@@ -99,6 +99,29 @@ public class SignupProfileFirstTest {
     }
 
     @Test
+    public void sequence_openThenReanalyze_neverOpensAgain() {
+        boolean opened = false;
+        // 첫 분석 시작: 연다.
+        if (SignupProfileFirst.shouldOpenDeferredProfile(true, EMAIL, opened, store, AnalyzeStart.STARTED)) {
+            opened = true;
+        }
+        assertTrue(opened);
+        // 프로필 화면에서 뒤로 나가 보관한 값이 없어도, 인식 실패 뒤 다시 분석할 때 다시 열지 않는다.
+        assertFalse(SignupProfileFirst.shouldOpenDeferredProfile(true, EMAIL, opened, store,
+                AnalyzeStart.RECOGNIZING));
+        assertFalse(SignupProfileFirst.shouldOpenDeferredProfile(true, EMAIL, opened, store, AnalyzeStart.STARTED));
+        // 시간표 저장 뒤에는 보관한 값이 없으므로 지금처럼 프로필 화면을 연다.
+        assertEquals(AfterTimetable.OPEN_PROFILE, SignupProfileFirst.afterTimetableSaved(true, EMAIL, store));
+    }
+
+    @Test
+    public void sequence_profileKeptThenAnalysisFails_storeSurvivesForManualInput() {
+        store.put(draft(EMAIL));
+        // 분석이 실패해 직접 입력으로 바꿔도 보관소는 그대로다(비우는 곳은 성공·뒤로 나감·로그아웃뿐).
+        assertEquals(AfterTimetable.SAVE_DRAFT, SignupProfileFirst.afterTimetableSaved(true, EMAIL, store));
+    }
+
+    @Test
     public void doesNotOpen_whenNotSignup() {
         assertFalse(SignupProfileFirst.shouldOpenDeferredProfile(true, null, false, store, AnalyzeStart.STARTED));
         assertFalse(SignupProfileFirst.shouldOpenDeferredProfile(true, " ", false, store, AnalyzeStart.STARTED));
