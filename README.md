@@ -145,6 +145,7 @@ reports/{reportId}
 aiUsage/{uid}_{YYYY-MM-DD}
 placeRecommendations/{matchId}   # BT-042 서버 전용 장소 추천 저장(docs/BT-042.md)
 chatLeaveJobs/{chatRoomId}_{uid}   # BT-043 서버 전용 나가기 복구 작업(docs/BT-043.md)
+chatPurgeState/cursor   # #175 서버 전용 둘 다 나간 방 정리 진행 위치(docs/BT-043.md 6장)
 
 Realtime Database
 chatRooms/{chatRoomId}/members/{uid}
@@ -167,7 +168,7 @@ userChatRooms/{uid}/{chatRoomId}: {..., chatReady, archived, hidden, linkedAt, b
 - 수락 시 양측의 겹치는 대기 요청을 정리하고 종료 시각이 지난 요청은 만료 취소합니다. 자동 정리의 서버 전용 작업·5분 예약 코드·운영 활성화 조건은 [`docs/BT-032.md`](./docs/BT-032.md)를 따릅니다.
 - 알림 전송·미성사 요청의 30일 보관 정리와 서버 전용 `retiredMatchRequests` 중복 방지 해시 계약은 [`docs/RETENTION-176.md`](./docs/RETENTION-176.md)를 따릅니다. 정리 실행기는 운영 미활성이며, ACCEPTED 요청·확정 매칭은 채팅·후기 등의 보관 종료 합의 전 삭제하지 않습니다.
 - 확정 약속의 `matchId`와 실제 방 키 `chatRoomId`를 구분합니다. 방 재사용·기록 보관·연결 실패 복구·담당자 연동 계약은 [`docs/BT-034.md`](./docs/BT-034.md), 여러 약속의 표시·선택 정책은 [`docs/BT-035.md`](./docs/BT-035.md)를 따릅니다.
-- 둘 다 나간 방은 사용자 목록과 대화 접근을 차단한 채 서버에만 보관합니다. 보관 기간·최종 삭제 시점은 신고 담당·SM의 후속 합의 대상이며 자동 삭제하지 않습니다. 한 명만 나간 방은 남은 사람에게 이전 대화로 표시합니다.
+- 둘 다 나간 방은 사용자 목록과 대화 접근을 차단한 채 서버에만 보관합니다. 보관 기간은 두 번째 사람이 나간 뒤 30일이며(#175, 2026-12-02 B·A 합의), 두 사람 사이에 신고가 있는 방은 제외합니다. 지금은 지울 대상만 로그로 남기는 모드(`CHAT_PURGE_MODE=log`)로 운영하고, 실제 삭제 전환은 로그 결과를 보고 신고 담당·SM이 정합니다. 상세는 [`docs/BT-043.md`](./docs/BT-043.md) 6장을 따릅니다. 한 명만 나간 방은 남은 사람에게 이전 대화로 표시합니다.
 - `matches/{matchId}`가 **매칭의 기준 데이터**입니다. 채팅 생성은 별도 RTDB 작업이므로 재시도·부분 실패를 고려해 연결 상태를 관리합니다.
 - 개인 시간표 원본을 상대방에게 통째로 반환하지 않습니다. 검색 결과에는 필요한 겹침 시간 및 공개 가능한 프로필 정보만 담습니다.
 - 후기(BT-044)는 개별 `matchId`·작성자당 1건이며 `submitReview`·`getMatchReview` Callable로만 쓰고 읽습니다. 서버가 참여자·ENDED·`reviewEligible === true`·상대 미탈퇴를 확인하고, 상대 후기는 내 후기를 쓴 뒤에만 돌려줍니다. 상세는 [`docs/BT-044.md`](./docs/BT-044.md)를 따릅니다.
