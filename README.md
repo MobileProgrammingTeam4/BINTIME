@@ -135,6 +135,7 @@ timetables/{uid}
 availability/{uid}
 matchSettings/{uid}
 matchRequests/{requestId}
+retiredMatchRequests/{requestId}   # #176 서버 전용 중복 방지 해시·정리 시각, docs/RETENTION-176.md
 matches/{matchId}
 notifications/{uid}/items/{notificationId}
 reviews/{matchId}_{authorUid}   # BT-044 서버 전용(규칙 없음 = 앱 접근 거부), docs/BT-044.md
@@ -162,6 +163,7 @@ userChatRooms/{uid}/{chatRoomId}: {..., chatReady, archived, hidden, linkedAt, b
 - 요청 생성 입력은 `{candidateId, clientRequestId}`이며 `candidateId`는 상대 UID, `clientRequestId`는 재시도 동안 유지하는 UUID입니다. 서버는 검색자가 선택한 최소 겹침, 프로필 완료·공개 프로필 존재, 차단·확정 매칭 충돌을 확인한 뒤 시간·목적 스냅샷을 정합니다. 상세 계약은 [`docs/BT-019.md`](./docs/BT-019.md)를 따릅니다.
 - 요청 정책은 보낸 대기 3개·받은 대기 5개, 직접 취소 후 모든 상대에 신규 신청 60초 제한, 역방향 대기 요청 차단입니다. 기존 초과 요청은 보존합니다. 실제 수락·거절은 `respondToMatchRequest({requestId, action})`로 처리하며 수락과 확정 매칭 생성을 같은 트랜잭션으로 보호합니다. 상세는 [`docs/BT-031.md`](./docs/BT-031.md)를 따릅니다.
 - 수락 시 양측의 겹치는 대기 요청을 정리하고 종료 시각이 지난 요청은 만료 취소합니다. 자동 정리의 서버 전용 작업·5분 예약 코드·운영 활성화 조건은 [`docs/BT-032.md`](./docs/BT-032.md)를 따릅니다.
+- 알림 전송·미성사 요청의 30일 보관 정리와 서버 전용 `retiredMatchRequests` 중복 방지 해시 계약은 [`docs/RETENTION-176.md`](./docs/RETENTION-176.md)를 따릅니다. 정리 실행기는 운영 미활성이며, ACCEPTED 요청·확정 매칭은 채팅·후기 등의 보관 종료 합의 전 삭제하지 않습니다.
 - 확정 약속의 `matchId`와 실제 방 키 `chatRoomId`를 구분합니다. 방 재사용·기록 보관·연결 실패 복구·담당자 연동 계약은 [`docs/BT-034.md`](./docs/BT-034.md), 여러 약속의 표시·선택 정책은 [`docs/BT-035.md`](./docs/BT-035.md)를 따릅니다.
 - 둘 다 나간 방은 사용자 목록과 대화 접근을 차단한 채 서버에만 보관합니다. 보관 기간·최종 삭제 시점은 신고 담당·SM의 후속 합의 대상이며 자동 삭제하지 않습니다. 한 명만 나간 방은 남은 사람에게 이전 대화로 표시합니다.
 - `matches/{matchId}`가 **매칭의 기준 데이터**입니다. 채팅 생성은 별도 RTDB 작업이므로 재시도·부분 실패를 고려해 연결 상태를 관리합니다.

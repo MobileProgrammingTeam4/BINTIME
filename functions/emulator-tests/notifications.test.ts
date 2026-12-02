@@ -52,6 +52,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("BT-039 inbox, routing, FC
     await Promise.all([service().deliver(id), service().deliver(id)]);
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0][0]).toMatchObject({ tokens: ["token_a"], data: { recipientUid: "a", notificationId: id } });
+    expect((await db.doc(`notificationPushJobs/${id}`).get()).get("terminalAt").toMillis()).toBe(clock);
     expect(JSON.stringify(send.mock.calls[0][0])).not.toContain("actorUid");
   });
   it("transient FCM failures stop after three attempts; inbox is not rolled back", async () => {
@@ -61,6 +62,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("BT-039 inbox, routing, FC
     const id = await service().emit("a", "one", { type: "message", targetId: "room" });
     for (let n = 0; n < 4; n++) { await service().deliver(id); clock += 180_000; }
     expect(send).toHaveBeenCalledTimes(3); expect((await db.doc(`notificationPushJobs/${id}`).get()).get("status")).toBe("FAILED");
+    expect((await db.doc(`notificationPushJobs/${id}`).get()).get("terminalAt").toMillis()).toBe(clock - 180_000);
     expect((await db.doc(`notifications/a/items/${id}`).get()).exists).toBe(true);
     expect(warn).toHaveBeenCalledWith("notification_push_retry", { jobId: id, attempt: 3 });
     expect(error).toHaveBeenCalledWith("notification_push_exhausted", { jobId: id, attempts: 3 });

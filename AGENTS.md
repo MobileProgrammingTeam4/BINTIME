@@ -141,6 +141,7 @@ timetables/{uid}/courses/{courseId}
 availability/{uid}
 matchSettings/{uid}
 matchRequests/{requestId}
+retiredMatchRequests/{requestId}   # #176 서버 전용 중복 방지 해시·정리 시각, docs/RETENTION-176.md
 matches/{matchId}
 notifications/{uid}/items/{notificationId}
 reviews/{matchId}_{authorUid}   # BT-044 서버 전용(규칙 없음 = 앱 접근 거부), docs/BT-044.md
@@ -206,6 +207,8 @@ MatchStatus: ACTIVE | ENDED
 - 상태 변경(`matchRequests.status`, `matches.status`, 채팅방 참여자 등록/종료 상태 등)을 Android 임의 쓰기로 구현하지 않습니다.
 
 ## 6. 서버 함수/AI 에이전트 작업 계약
+
+- #176 D 보관 정리는 [`docs/RETENTION-176.md`](./docs/RETENTION-176.md)를 따른다. `terminalAt`과 푸시 전달 기한 `expiresAt`을 구분하고, `retiredMatchRequests/{requestId}`는 서버 전용 해시·정리 시각만 저장한다. 기본 로그 모드이며 운영 실행은 별도 승인한다. ACCEPTED 요청·확정 매칭·신고 관련 기록은 보관 종료 계약 확정 전 삭제하지 않는다.
 
 | 담당 | 함수/책임 예시 | 검증 의무 |
 |---|---|---|
