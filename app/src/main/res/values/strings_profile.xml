@@ -72,6 +72,7 @@
     <string name="legal_terms">이용약관</string>
     <string name="legal_close">닫기</string>
     <string name="legal_open_failed">페이지를 열 수 있는 앱이 없어요</string>
+    <string name="my_menu_licenses">오픈소스 라이선스</string>
     <string name="my_menu_logout">로그아웃</string>
     <string name="my_menu_delete_account">회원 탈퇴</string>
 

@@ -68,6 +68,13 @@
         <activity android:name=".request.MatchAcceptedActivity" android:exported="false" />
         <activity android:name=".notification.NotificationSettingsActivity" android:exported="false" />
         <activity android:name=".profile.BlockedUsersActivity" android:exported="false" />
+        <!-- BT-053 오픈소스 라이선스: 앱 기본 테마는 앱바가 없어 제목·뒤로가기가 보이도록 앱바 있는 테마를 쓴다 -->
+        <activity
+            android:name="com.google.android.gms.oss.licenses.OssLicensesMenuActivity"
+            android:theme="@style/Theme.Material3.Light" />
+        <activity
+            android:name="com.google.android.gms.oss.licenses.OssLicensesActivity"
+            android:theme="@style/Theme.Material3.Light" />
         <activity
             android:name=".chat.ChatRoomActivity"
             android:exported="false"

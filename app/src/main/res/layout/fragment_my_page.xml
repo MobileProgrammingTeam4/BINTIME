@@ -213,6 +213,24 @@
 
                 <View style="@style/Widget.BinTime.MyMenuDivider" />
 
+                <!-- BT-053: 앱에 들어간 오픈소스 라이선스 고지 -->
+                <LinearLayout
+                    android:id="@+id/menuLicenses"
+                    style="@style/Widget.BinTime.MyMenuRow">
+
+                    <ImageView
+                        style="@style/Widget.BinTime.MyMenuIcon"
+                        android:src="@drawable/ic_my_terms" />
+
+                    <TextView
+                        style="@style/Widget.BinTime.MyMenuText"
+                        android:text="@string/my_menu_licenses" />
+
+                    <ImageView style="@style/Widget.BinTime.MyMenuChevron" />
+                </LinearLayout>
+
+                <View style="@style/Widget.BinTime.MyMenuDivider" />
+
                 <!-- SettingsRow Type=Danger: 화살표 없음, action/primary -->
                 <LinearLayout
                     android:id="@+id/menuLogout"

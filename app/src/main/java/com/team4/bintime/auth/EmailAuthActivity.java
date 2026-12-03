@@ -377,6 +377,8 @@ public class EmailAuthActivity extends AppCompatActivity {
      */
     private void onVerificationLinkOpened(String email, String link) {
         if (!requirePrivacyConsent()) return;
+        // 다른 기기 인증도 실패 뒤 만료/잘못된 링크 화면에서 같은 이메일로 재발송할 수 있게 보존한다.
+        authState.setEmail(email);
         // 검증과 프로필 조회는 ViewModel 이 들고 있어 도중에 화면이 회전해도 결과가 새 Activity 로 전달된다.
         viewModel.verify(authRepository, ProfileRepositories.get(this), email, link);
     }
@@ -388,7 +390,8 @@ public class EmailAuthActivity extends AppCompatActivity {
         if (!getSupportFragmentManager().isStateSaved()
                 && getSupportFragmentManager().findFragmentByTag(AuthConsentSheet.TAG) == null) {
             hideKeyboard();
-            AuthConsentSheet.create(email, authState.getStatus()).show(getSupportFragmentManager(), AuthConsentSheet.TAG);
+            // 즉시 등록해야 다음 클릭에서도 같은 태그를 찾아 중복 시트를 막는다.
+            AuthConsentSheet.create(email, authState.getStatus()).showNow(getSupportFragmentManager(), AuthConsentSheet.TAG);
         }
         return false;
     }

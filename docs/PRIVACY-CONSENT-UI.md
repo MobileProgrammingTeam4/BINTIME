@@ -15,6 +15,7 @@
 - `ConsentRecordStore`의 설치 내 로컬 설정 `signupConsent`에 정규화한 이메일의 SHA-256, termsVersion, privacyVersion, acceptedAt(기기 시각), adultStudent를 저장한다. 해시는 익명정보가 아니며 원문 이메일의 추가 사본을 줄이는 용도다.
 - 현재 내부 문구 버전은 `signup-2026-12-03`. #186 고지 내용이 바뀌면 버전과 화면을 함께 검토한다. 기기 시각은 서버 증빙으로 취급하지 않는다.
 - 필수 동의 확인 결과의 대상 이메일·인증 상태가 현재와 같을 때만 저장 후 발송한다. 저장 실패 시 발송하지 않고 재시도를 안내한다.
+- 시트는 FragmentManager에 즉시 등록해 연속 발송 클릭에도 한 개만 띄운다. 다른 기기 링크의 검증 실패 후에도 인증에 사용한 이메일을 보존해 만료·잘못된 링크 화면에서 같은 대상으로 재발송한다.
 - 새 로그인은 저장 내역만으로 동의를 생략하지 않는다. 이메일 변경 시 현재 UI 확인을 해제한다.
 - 같은 기기의 링크 복귀는 AuthRepository의 발송 성공 후 저장된 pendingEmail과 일치하는 현 버전 동의 기록이 있을 때 새 Activity/프로세스에서도 바로 인증한다. pendingEmail만 있거나, 다른 이메일·버전·동의 기록 없음이면 이메일 확인/동의 후 진행한다. 과거 버전 발송을 동의 완료로 소급하지 않는다.
 - 서버로 동의 기록을 보내지 않는다. `backup_rules.xml`, `data_extraction_rules.xml`로 클라우드 백업과 기기 이전에서 동의 설정을 제외한다. Mock 기록은 별도 `signupConsentMock`이며 운영 기록을 건드리지 않는다.
@@ -35,7 +36,9 @@
 
 - `gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest --tests 'com.team4.bintime.auth.*' :app:lintDebug`
 - Pixel 10 Mock `PrivacyConsentDeviceTest`: 발송 전 미동의·닫기 미발송·전체/부분 선택·회전·대상 변경·확인 후 발송, Bundle 없는 새 Activity의 링크 자동 인증과 이메일 기록 불일치 검증.
+- Pixel 10 Mock `PrivacyConsentRegressionDeviceTest`: 발송 연속 클릭 시 시트 한 개·확인 후 닫힘, 다른 기기 만료/잘못된 링크의 재발송, 유효한 다른 기기 링크의 동의 후 인증을 검증한다.
 - [시트 화면](./images/privacy-consent/consent-sheet.png)은 리뷰 반영 후 Pixel 10 Mock 증거다. 체크 항목·전문 링크·모두 동의·발송 버튼만 표시한다. 고지 요약·AI 국외 처리·기기 저장 설명은 전문에서 확인한다.
 - 리뷰 수정 검증: Android 빌드·lint·인증 JVM 39건, Pixel 10 Mock 회귀 4건 통과. 새 Activity 링크 자동 인증과 대기 이메일/기록 불일치 시 동의 재요청을 확인했다. OS가 프로세스를 실제로 종료한 상황·실제 이메일·공개 페이지 본문은 검증하지 않았다.
 - #186 병합 후 추가 검증: Android debug·계측 APK 빌드/lint, Pixel 10 Mock 5건, `functions/test/legalPages.test.ts` 9건 통과. 전문 보기의 HTTPS 브라우저 액션은 instrumentation monitor로 가로채 운영 네트워크 없이 확인했고, 열람 시 미체크 상태를 유지한다. 실제 공개 페이지는 별도 GET으로 404를 확인했으므로 정상 열람 완료로 보고하지 않는다.
 - 실제 실행 결과와 미실행 항목은 완료 보고에 구분한다. 운영 Firebase·실제 메일·FCM·배포는 수행하지 않는다.
+- 추가 회귀 수정 검증: develop `b665d56`(#188·#189·#194)을 통합하고 약관·라이선스 문자열을 모두 보존했다. Android 빌드·lint·인증 JVM 39건, 보이는 Pixel 10 AVD의 Mock 기기 테스트 10건(기존 동의 5·알림 안내 1·추가 회귀 4)이 통과했다. 실제 이메일·운영 Firebase·OS 프로세스 종료 검증은 미실행이다.

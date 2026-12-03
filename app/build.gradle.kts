@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.oss.licenses)
 }
 
 // google-services.json은 팀 정책상 Git에 올리지 않는다.
@@ -25,8 +26,9 @@ android {
         applicationId = "com.team4.bintime"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1-week1"
+        // 원스토어 첫 출시(BT-053). 새로 올릴 때마다 versionCode 를 1씩 올린다.
+        versionCode = 2
+        versionName = "1.0.0"
         // 기기 테스트: 앱 시작 전에 Mock/로컬 에뮬레이터 모드를 고르는 runner(androidTest/BinTimeTestRunner).
         // 오케스트레이터로 테스트마다 새 프로세스를 띄우고 앱 데이터를 지운다. FirebaseApp.delete() 로 모드를 바꾸지 않는다.
         testInstrumentationRunner = "com.team4.bintime.BinTimeTestRunner"
@@ -58,6 +60,7 @@ dependencies {
     implementation(libs.firebase.functions)
     implementation(libs.firebase.messaging)
     implementation(libs.firebase.appcheck)
+    implementation(libs.oss.licenses)
     debugImplementation(libs.firebase.appcheck.debug)
     releaseImplementation(libs.firebase.appcheck.playintegrity)
     testImplementation(libs.junit)
