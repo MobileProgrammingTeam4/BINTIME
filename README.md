@@ -57,7 +57,7 @@ SDK 버전은 현재 `app/build.gradle.kts` 설정 기준입니다. Android Stud
 
 - 인증 방식은 **Firebase 이메일 링크 인증**입니다. **6자리 인증번호 입력 방식으로 구현하지 않습니다.**
 - 메일의 로그인 링크는 `bintime-mobile.firebaseapp.com/__/auth/links`를 거쳐 앱으로 돌아옵니다. 자동 연결(App Links)에 필요한 `hosting/.well-known/assetlinks.json`(앱 서명 SHA-256 목록)과 지문 추가·게시 절차는 [`docs/APP-LINKS-86.md`](./docs/APP-LINKS-86.md)를 따릅니다.
-- 허용된 **학교 이메일 도메인만** 회원가입할 수 있습니다. 현재는 **국민대학교(`@kookmin.ac.kr`, 하위 도메인 제외)만** 허용합니다(2026-12-02 SM 결정). 서버는 Functions 설정 `ALLOWED_EMAIL_SUFFIXES=kookmin.ac.kr`로 판단하고, 앱 정규식과 Firestore·Storage Rules는 같은 값을 적어 두며 `schoolEmailRulesParity` 테스트가 네 곳의 일치를 확인합니다. 프로필 학과 검색은 국민대 공식 학부·학과 목록을 씁니다. 자세한 내용은 [`docs/KMU-ONLY.md`](./docs/KMU-ONLY.md)를 따릅니다.
+- 허용된 **학교 이메일 도메인만** 회원가입할 수 있습니다. 현재는 **국민대학교(`@kookmin.ac.kr`, 하위 도메인 제외)만** 허용합니다(2026-12-02 SM 결정). 서버는 Functions 설정 `ALLOWED_EMAIL_SUFFIXES=kookmin.ac.kr`로 판단하고, 앱 정규식과 Firestore·Storage Rules는 같은 값을 적어 두며 `schoolEmailRulesParity` 테스트가 네 곳의 일치를 확인합니다. 프로필 학과 검색은 국민대 공식 학부·학과 목록을 씁니다. 자세한 내용은 [`docs/KMU-ONLY.md`](./docs/KMU-ONLY.md)를 따릅니다. 원스토어 심사용 계정 하나만 예외로 허용하는 방법과 켜고 끄는 순서는 `docs/KMU-ONLY.md` 7장을 따릅니다(#185, 주소는 저장소에 두지 않음).
 - **검증된 이메일 1개당 계정 1개** 정책을 적용합니다. 클라이언트 화면 검증뿐 아니라 인증 흐름·서버에서도 중복 및 도메인 조건을 검증합니다.
 - 프로필은 닉네임, 학과/학년, 프로필 사진, 자기소개 및 선호 활동 태그 등의 설계 필드를 따릅니다. AI 자기소개·태그 추천은 보조 기능입니다.
 
