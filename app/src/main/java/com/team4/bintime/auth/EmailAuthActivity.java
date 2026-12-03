@@ -67,6 +67,7 @@ public class EmailAuthActivity extends AppCompatActivity {
     private TextView tvSecondaryAction;
     private TextView btnPrimaryAction;
     private String consentedEmail;
+    private ConsentRecordStore consentRecords;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -74,6 +75,7 @@ public class EmailAuthActivity extends AppCompatActivity {
         setContentView(R.layout.activity_email_auth);
 
         authRepository = AuthRepositories.get(this);
+        consentRecords = new ConsentRecordStore(this);
         if (authRepository instanceof MockAuthRepository) {
             mockRepository = (MockAuthRepository) authRepository;
         }
@@ -159,8 +161,11 @@ public class EmailAuthActivity extends AppCompatActivity {
         }
 
         String pendingEmail = authRepository.getPendingEmail();
-        if (pendingEmail != null && !pendingEmail.isEmpty() && hasRequiredConsent()) {
+        if (pendingEmail != null && !pendingEmail.isEmpty() && consentRecords.matches(pendingEmail)) {
             authState.setEmail(pendingEmail);
+            // 발송 성공 후 저장된 pendingEmail과 기기의 동의 기록을 함께 확인한다.
+            consentedEmail = pendingEmail;
+            etEmail.setText(pendingEmail);
             onVerificationLinkOpened(pendingEmail, link);
         } else {
             otherDeviceLink = link;
@@ -191,6 +196,10 @@ public class EmailAuthActivity extends AppCompatActivity {
             if (requestInFlight || viewModel.isVerifying() || email == null
                     || !email.equalsIgnoreCase(currentActionEmail())
                     || !authState.getStatus().name().equals(result.getString("status"))) return;
+            if (!consentRecords.record(email)) {
+                Toast.makeText(this, R.string.consent_save_failed, Toast.LENGTH_SHORT).show();
+                return;
+            }
             consentedEmail = email;
             performPrimaryAction();
         });

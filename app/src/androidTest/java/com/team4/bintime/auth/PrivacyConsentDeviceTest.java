@@ -33,16 +33,13 @@ public class PrivacyConsentDeviceTest {
                 assertFalse(v.findViewById(R.id.consentConfirm).isEnabled());
                 ((MaterialCheckBox) v.findViewById(R.id.consentAge)).setChecked(true);
                 assertEquals(MaterialCheckBox.STATE_INDETERMINATE, ((MaterialCheckBox) v.findViewById(R.id.consentAll)).getCheckedState());
-                v.findViewById(R.id.privacyConsentDetails).performClick();
-                sheet(a).getChildFragmentManager().executePendingTransactions();
-                assertNotNull(sheet(a).getChildFragmentManager().findFragmentByTag(PrivacyConsentSheet.TAG));
+                v.findViewById(R.id.consentNoticeToggle).performClick();
+                assertEquals(View.VISIBLE, v.findViewById(R.id.consentNotice).getVisibility());
                 assertFalse(((MaterialCheckBox) v.findViewById(R.id.privacyConsent)).isChecked());
+                v.findViewById(R.id.consentNoticeToggle).performClick();
             });
-            screenshot("consent-details.png");
             scenario.onActivity(a -> {
                 AuthConsentSheet s = sheet(a);
-                ((PrivacyConsentSheet) s.getChildFragmentManager().findFragmentByTag(PrivacyConsentSheet.TAG)).dismiss();
-                s.getChildFragmentManager().executePendingTransactions();
                 s.requireView().findViewById(R.id.consentAll).performClick();
                 assertTrue(s.requireView().findViewById(R.id.consentConfirm).isEnabled());
             });
@@ -102,6 +99,54 @@ public class PrivacyConsentDeviceTest {
                 fresh.findViewById(R.id.consentConfirm).performClick();
                 a.getSupportFragmentManager().executePendingTransactions();
                 assertEquals("consent-new@kookmin.ac.kr", MockAuthRepository.shared().getPendingEmail());
+            });
+        }
+    }
+
+    @Test public void freshActivityWithPendingEmailRestoresConsentAndVerifiesLink() {
+        MockAuthRepository mock = MockAuthRepository.shared();
+        String target = "consent-restart@kookmin.ac.kr";
+        try (ActivityScenario<EmailAuthActivity> scenario = ActivityScenario.launch(EmailAuthActivity.class)) {
+            scenario.onActivity(a -> {
+                ((EditText) a.findViewById(R.id.etEmail)).setText(target);
+                a.findViewById(R.id.btnPrimaryAction).performClick();
+                a.getSupportFragmentManager().executePendingTransactions();
+                sheet(a).requireView().findViewById(R.id.consentAll).performClick();
+                sheet(a).requireView().findViewById(R.id.consentConfirm).performClick();
+                a.getSupportFragmentManager().executePendingTransactions();
+                assertEquals(target, mock.getPendingEmail());
+                assertTrue(new ConsentRecordStore(a).matches(target));
+                assertFalse(new ConsentRecordStore(a).matches("other@kookmin.ac.kr"));
+            });
+        }
+        String link = mock.getIssuedLinkForDemo();
+        android.content.Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        // Bundle 없는 새 Activity에서 저장된 내역으로 링크 복귀를 검증한다.
+        android.content.Intent intent = new android.content.Intent(context, EmailAuthActivity.class)
+                .setAction(android.content.Intent.ACTION_VIEW).setData(android.net.Uri.parse(link))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        try (ActivityScenario<EmailAuthActivity> ignored = ActivityScenario.launch(intent)) {
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            assertTrue(mock.isSignedIn());
+            assertNull(mock.getPendingEmail());
+        }
+    }
+    @Test public void pendingEmailWithoutMatchingRecordStillRequiresConsent() {
+        MockAuthRepository mock = MockAuthRepository.shared();
+        String target = "consent-unrecorded@kookmin.ac.kr";
+        android.content.Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        assertTrue(new ConsentRecordStore(context).record("different@kookmin.ac.kr"));
+        mock.sendSignInLink(target, null);
+        android.content.Intent intent = new android.content.Intent(context, EmailAuthActivity.class)
+                .setAction(android.content.Intent.ACTION_VIEW).setData(android.net.Uri.parse(mock.getIssuedLinkForDemo()))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        try (ActivityScenario<EmailAuthActivity> scenario = ActivityScenario.launch(intent)) {
+            scenario.onActivity(a -> {
+                assertFalse(mock.isSignedIn());
+                assertEquals(target, ((EditText) a.findViewById(R.id.etEmail)).getText().toString());
+                a.findViewById(R.id.btnPrimaryAction).performClick();
+                a.getSupportFragmentManager().executePendingTransactions();
+                assertFalse(sheet(a).requireView().findViewById(R.id.consentConfirm).isEnabled());
             });
         }
     }

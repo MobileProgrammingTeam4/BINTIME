@@ -70,6 +70,13 @@ public final class AuthConsentSheet extends BottomSheetDialogFragment {
         });
         items.findViewById(R.id.consentTermsDetails).setOnClickListener(v -> details(true));
         items.findViewById(R.id.privacyConsentDetails).setOnClickListener(v -> details(false));
+        TextView noticeToggle = items.findViewById(R.id.consentNoticeToggle);
+        View notice = items.findViewById(R.id.consentNotice);
+        noticeToggle.setOnClickListener(v -> {
+            boolean expanded = notice.getVisibility() != View.VISIBLE;
+            notice.setVisibility(expanded ? View.VISIBLE : View.GONE);
+            noticeToggle.setText(expanded ? R.string.consent_notice_hide : R.string.consent_notice_toggle);
+        });
         confirm.setOnClickListener(v -> {
             if (submitted || !accepted()) return;
             submitted = true;
@@ -89,10 +96,8 @@ public final class AuthConsentSheet extends BottomSheetDialogFragment {
     }
 
     private void details(boolean terms) {
-        if (getChildFragmentManager().isStateSaved()
-                || getChildFragmentManager().findFragmentByTag(PrivacyConsentSheet.TAG) != null) return;
-        (terms ? PrivacyConsentSheet.forTerms() : new PrivacyConsentSheet())
-                .show(getChildFragmentManager(), PrivacyConsentSheet.TAG);
+        com.team4.bintime.profile.LegalPages.open(requireContext(), terms
+                ? com.team4.bintime.profile.LegalPages.Page.TERMS : com.team4.bintime.profile.LegalPages.Page.PRIVACY);
     }
 
     private boolean accepted() { return age.isChecked() && terms.isChecked() && privacy.isChecked(); }
