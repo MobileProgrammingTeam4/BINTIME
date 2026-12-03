@@ -13,6 +13,7 @@ import { REVIEWER_CLAIM, ReviewerClaimError, ReviewerClaimService } from "../src
  * 스크립트 끝-끝 확인(마지막 describe)은 lib 빌드가 필요하다: npm --prefix functions run build
  */
 // Auth 에뮬레이터는 단일 프로젝트 모드라 emulators:exec 의 demo-bintime 을 쓴다(다른 에뮬레이터 테스트는 Auth 를 쓰지 않는다).
+// 이 테스트는 demo-bintime Auth 계정을 전부 지우므로, Auth를 쓰는 테스트를 추가하면 프로젝트 ID를 분리할 것(#194 리뷰).
 const projectId = "demo-bintime";
 const app = initializeApp({ projectId }, `reviewer-claim-${randomUUID()}`);
 const auth = getAuth(app);
