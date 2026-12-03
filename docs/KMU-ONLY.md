@@ -67,7 +67,35 @@
 3. 새 APK를 빌드해 배포한다(앱 화면 검사·안내 문구·학과 목록).
 4. 게시 뒤 확인: 국민대 계정으로 로그인·검색·프로필 사진 보기가 되는지, 다른 학교 계정으로 Callable이 `PERMISSION_DENIED`인지.
 
-## 6. 검증
+## 7. 원스토어 심사용 계정 예외 (#185)
+
+심사자는 국민대 메일이 없어 로그인할 수 없다. 그래서 **팀이 관리하는 심사 전용 메일 주소 하나만** 예외로 허용한다(SM 승인, #185). 도메인 단위 허용은 없고, `email_verified` 조건은 그대로다.
+
+**주소는 저장소·이슈·PR에 적지 않는다.** 실제 주소와 메일 계정 접속 정보는 원스토어 「검증 시 참고사항」(비공개 칸)과 배포 담당의 로컬 설정에만 둔다.
+
+| 위치 | 방식 | 커밋 값 | 담당 |
+|---|---|---|---|
+| 서버 Callable | `functions/src/ai/emailPolicy.ts` `ALLOWED_TEST_EMAILS`: 주소 전체가 정확히 같을 때만 통과 | `.env.*` 빈 값 | E (#187) |
+| Firestore·Storage Rules | `isSchoolUser()` 안 `isReviewer()`: 커스텀 클레임 `bintimeReviewer`가 지금 토큰 이메일(소문자)과 같을 때만 통과 | 주소 없음(클레임은 관리자 스크립트로만) | B |
+| 앱 이메일 검사 | `EmailVerificationState.isValidUniversityEmail`: `BuildConfig.REVIEW_TEST_EMAIL`과 정확히 같을 때도 통과 | 빈 값(`local.properties`의 `bintime.reviewTestEmail` 또는 `-Pbintime.reviewTestEmail`로만 넣음) | B |
+
+- 별칭(`+1`), 같은 도메인의 다른 주소, 하위 도메인은 세 곳 모두 거부한다.
+- Rules는 클레임을 지금 이메일과 비교하므로, 계정 이메일이 바뀌면 자동으로 막힌다. 클레임이 문자열이 아니면 거부한다.
+- 앱 빌드 값은 형식이 이상하면 빌드를 멈춘다(조용히 꺼지지 않게).
+- 커밋 값이 비어 있는지는 `functions/test/schoolEmailRulesParity.test.ts`가 검사한다(`.env.*`의 `ALLOWED_TEST_EMAILS`, `app/build.gradle.kts`에 주소 없음, 두 Rules의 `isReviewer()` 동일).
+
+**켜는 순서** (Rules·Functions 배포는 관리자 승인)
+1. Rules(이 변경)·Functions(#187)를 develop 일괄 배포에 포함한다. 이때는 값이 비어 있어 동작 변화가 없다.
+2. 배포 담당(E)이 로컬 `.env.bintime-mobile`에 `ALLOWED_TEST_EMAILS=<심사 주소>`를 넣어 Callable을 다시 배포한다(커밋하지 않음).
+3. 심사용 APK: `local.properties`에 `bintime.reviewTestEmail=<심사 주소>`를 넣고 release를 빌드한다. 빌드 뒤 값을 지운다.
+4. 팀이 심사용 APK로 그 주소로 한 번 로그인해 Auth 계정과 프로필·시간표를 미리 만든다(심사자가 바로 기능을 볼 수 있게, 데모 상대 계정과 매칭도 준비).
+5. E의 관리자 스크립트로 그 계정에만 클레임 `bintimeReviewer=<심사 주소 소문자>`를 붙인다. 붙인 뒤 앱에서 다시 로그인하거나 최대 1시간 뒤 토큰이 바뀌면 Rules 예외가 적용된다.
+
+**끄는 순서**: 클레임 떼기(이미 받은 토큰은 최대 1시간 유효) → `ALLOWED_TEST_EMAILS` 비우고 Callable 재배포 → 다음 앱 업데이트는 값 없이 빌드. 업데이트 심사 때마다 다시 필요하면 같은 순서로 켠다.
+
+**알려진 점**: 심사용 APK에는 그 주소 문자열이 들어간다(비밀번호는 아님). 승인된 APK가 그대로 배포되므로 다음 업데이트에서 값을 빼는 것을 잊지 않는다.
+
+## 8. 검증
 
 - Functions 단위 테스트: `npm --prefix functions test` (서버 도메인 판단, 네 곳 일치)
 - 에뮬레이터 테스트: `firebase emulators:exec --project demo-bintime --only auth,firestore,database,storage "npm --prefix functions run test:emulator"` (Rules: 국민대 허용, 하위 도메인·다른 학교 거부)

@@ -80,4 +80,36 @@ describe("#135 학교 이메일 Rules 조건 일치", () => {
     }
     expect(samples.filter((e) => rule.test(e.toLowerCase()))).toEqual(samples.slice(0, 3));
   });
+
+  // #185 심사용 계정 예외: 주소는 저장소에 남기지 않는다. Rules 는 커스텀 클레임, 서버는 ALLOWED_TEST_EMAILS, 앱은 BuildConfig.
+  it("#185 두 Rules 의 심사 계정 예외(isReviewer)가 같고, 학교 이메일 판정에서만 쓰인다", () => {
+    const reviewer = (file: string) => {
+      const body = read(file).match(/function isReviewer\(\)\s*\{([\s\S]*?)\n\s*\}/);
+      expect(body, `${file}: isReviewer() 없음`).not.toBeNull();
+      return body![1].replace(/\s+/g, " ").trim();
+    };
+    expect(reviewer("storage.rules")).toBe(reviewer("firestore.rules"));
+    expect(reviewer("firestore.rules")).toBe(
+      "return request.auth.token.bintimeReviewer is string && request.auth.token.bintimeReviewer == request.auth.token.email.lower();");
+    for (const file of ["firestore.rules", "storage.rules"]) {
+      const text = read(file);
+      expect(text, `${file}: 주소가 직접 적혀 있음`).not.toMatch(/[a-z0-9._%+-]+@(?!kookmin)[a-z0-9-]+\.[a-z]/i);
+      expect((text.match(/isReviewer\(\)/g) ?? []).length, file).toBe(2); // 정의 1 + isSchoolUser 안 1
+    }
+  });
+
+  it("#185 커밋된 functions/.env.* 의 ALLOWED_TEST_EMAILS 는 항상 비어 있다(실제 심사 주소 커밋 방지)", () => {
+    const envFiles = readdirSync(new URL("functions/", root)).filter((f) => f.startsWith(".env.") && !f.endsWith(".local"));
+    for (const file of envFiles) {
+      const line = read(`functions/${file}`).match(/^ALLOWED_TEST_EMAILS=(.*)$/m);
+      if (line) expect(line[1].trim(), `${file}: ALLOWED_TEST_EMAILS 에 값이 있음`).toBe("");
+    }
+  });
+
+  it("#185 앱 심사 주소는 빌드 때 로컬 값으로만 들어간다(app/build.gradle.kts 에 주소 없음, 기본 빈 값)", () => {
+    const gradle = read("app/build.gradle.kts");
+    expect(gradle).toMatch(/buildConfigField\("String", "REVIEW_TEST_EMAIL", "\\"\$reviewTestEmail\\""\)/);
+    expect(gradle).toMatch(/local\.getProperty\("bintime\.reviewTestEmail"\) \?: ""/);
+    expect(gradle, "build.gradle.kts 에 이메일 주소가 적혀 있음").not.toMatch(/[a-z0-9._%+-]+@[a-z0-9-]+\.[a-z]/i);
+  });
 });

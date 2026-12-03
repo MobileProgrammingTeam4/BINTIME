@@ -87,12 +87,24 @@ public class EmailVerificationState implements Serializable {
 
     /**
      * 학교 이메일 형식 유효성 검증.
-     * 국민대학교 이메일(@kookmin.ac.kr)인지 검증합니다.
+     * 국민대학교 이메일(@kookmin.ac.kr)인지 검증합니다. #185 원스토어 심사용 APK 에서는
+     * BuildConfig.REVIEW_TEST_EMAIL(빌드 때 로컬에서만 넣는 정확한 주소 하나)도 허용합니다. 값이 없으면 예외는 꺼져 있습니다.
      */
     public static boolean isValidUniversityEmail(String email) {
+        return isAllowedEmail(email, com.team4.bintime.BuildConfig.REVIEW_TEST_EMAIL);
+    }
+
+    /**
+     * 국민대 이메일이거나, 심사용 주소와 정확히 같으면(대소문자·앞뒤 공백 무시) 허용.
+     * 서버 emailPolicy.isAllowedTestEmail 과 같은 기준: 별칭(+)·같은 도메인의 다른 주소·도메인 단위 허용 없음.
+     */
+    static boolean isAllowedEmail(String email, String reviewTestEmail) {
         if (email == null || email.trim().isEmpty()) {
             return false;
         }
-        return UNIVERSITY_EMAIL_PATTERN.matcher(email.trim()).matches();
+        String trimmed = email.trim();
+        if (UNIVERSITY_EMAIL_PATTERN.matcher(trimmed).matches()) return true;
+        if (reviewTestEmail == null || reviewTestEmail.trim().isEmpty()) return false;
+        return trimmed.toLowerCase(java.util.Locale.ROOT).equals(reviewTestEmail.trim().toLowerCase(java.util.Locale.ROOT));
     }
 }
