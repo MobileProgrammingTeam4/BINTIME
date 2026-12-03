@@ -16,7 +16,7 @@
 | 0 | 모두 동의 | — | — |
 | 1 | [필수] 만 18세 이상 국민대학교 재학생입니다 | 필수 | — |
 | 2 | [필수] 이용약관 동의 | 필수 | https://bintime-mobile.web.app/terms |
-| 3 | [필수] 개인정보 수집·이용 동의 | 필수 | https://bintime-mobile.web.app/privacy#s1 |
+| 3 | [필수] 개인정보 수집·이용 동의 | 필수 | https://bintime-mobile.web.app/privacy |
 
 동작:
 - 「모두 동의」를 체크하면 1~3이 모두 체크되고, 끄면 모두 꺼집니다. 1~3을 하나씩 모두 체크하면 「모두 동의」도 체크됩니다.
@@ -29,8 +29,8 @@
 - 서비스 제공에 필요한 정보의 법적 근거는 개인정보 보호법 제15조 제1항 제4호(계약 이행)입니다.
 - 다만 원스토어 심사 가이드(https://onestore-dev.gitbook.io/dev/docs/review/one-store-review-guideline)가 수집 항목·목적·보유 기간·거부권을 알리고 명시적인 동의 절차를 구현하도록 요구하므로, 가입 전에 3번 「[필수] 개인정보 수집·이용 동의」 체크박스를 둡니다.
 - 화면에는 체크박스만 두고, 네 가지 고지는 연결된 처리방침에서 확인합니다.
-  - 수집 항목·목적·동의 거부권과 불이익: 처리방침 1장(https://bintime-mobile.web.app/privacy#s1)
-  - 보유 기간: 처리방침 3장(https://bintime-mobile.web.app/privacy#s3)
+  - 수집 항목·목적·동의 거부권과 불이익: 처리방침 1장(https://bintime-mobile.web.app/privacy)
+  - 보유 기간: 처리방침 3장(https://bintime-mobile.web.app/privacy)
 
 ## 4. 선택 동의를 추가할 때 (메모)
 
