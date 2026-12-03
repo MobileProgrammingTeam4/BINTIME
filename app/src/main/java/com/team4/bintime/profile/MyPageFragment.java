@@ -196,9 +196,9 @@ public class MyPageFragment extends Fragment {
             startActivity(intent);
         });
 
-        // 5. 이용약관 및 개인정보 처리방침
+        // 5. 이용약관 및 개인정보 처리방침: 두 문서 중 하나를 골라 공개 페이지(#186 Hosting)를 브라우저로 연다.
         root.findViewById(R.id.menuTerms).setOnClickListener(v ->
-                Toast.makeText(requireContext(), "이용약관 및 개인정보 처리방침", Toast.LENGTH_SHORT).show());
+                LegalPagesDialog.show(getChildFragmentManager()));
 
         // 6. 로그아웃
         root.findViewById(R.id.menuLogout).setOnClickListener(v -> showLogoutDialog());
