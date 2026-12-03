@@ -127,6 +127,7 @@ hosting/.well-known/assetlinks.json   # #86 이메일 링크 App Links, docs/APP
 - Java 클래스 `PascalCase`, 필드/메서드 `camelCase`, 상수 `UPPER_SNAKE_CASE`, XML 리소스 `snake_case`.
 - 런처 아이콘은 적응형(`mipmap-anydpi-v26/ic_launcher*.xml` → 배경 `drawable/ic_launcher_background.xml`, 전경 `drawable-*dpi/ic_launcher_foreground.png`)입니다. 바꿀 때는 `docs/BT-053.md` 1장을 따릅니다.
 - 출시 버전은 `app/build.gradle.kts`의 `versionCode`·`versionName`입니다(원스토어 첫 출시 2 / `1.0.0`). 원스토어에 새로 올릴 때마다 `versionCode`를 1씩 올립니다(`docs/BT-053.md` 2장).
+- 마이 → 이용약관 및 개인정보 처리방침은 선택 창(`profile/LegalPagesDialog`)에서 고른 공개 페이지(`https://bintime-mobile.web.app/privacy`·`/terms`, Hosting)를 브라우저로 엽니다(`profile/LegalPages`). 본문은 `docs/PRIVACY-POLICY-DRAFT.md`·`docs/TERMS-OF-SERVICE.md`를 고치고 `scripts/legal-md2html.py`로 다시 만듭니다.
 - 오픈소스 라이선스 고지는 `oss-licenses-plugin`이 빌드 때 자동으로 모읍니다(마이 → 오픈소스 라이선스, `docs/BT-053.md` 3장). 의존성을 추가해도 목록을 손으로 고치지 않습니다. debug 빌드에는 실제 목록 대신 한 줄만 보입니다.
 - 네트워크·Gemini 작업으로 UI 스레드를 멈추지 않습니다. 로딩/빈 화면/오류/재시도 및 중복 클릭 방지를 구현합니다.
 - Firebase 리스너 등록과 해제는 Android Lifecycle에 맞춥니다. 비동기 콜백이 이미 종료된 화면을 변경하지 않게 합니다.
