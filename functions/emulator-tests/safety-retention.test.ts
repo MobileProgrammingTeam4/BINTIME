@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { reportKey, ReportService } from "../src/safety/report";
 import { ReportResolutionError, ReportResolutionService } from "../src/safety/reportResolution";
 import { SafetyRetentionService } from "../src/safety/retention";
+import { ReviewService } from "../src/reviews/review";
 
 /**
  * #178 신고 처리와 신고·탈퇴 처리 기록 보관 정리. 로컬 Firestore 에뮬레이터에서만 실행한다.
@@ -108,7 +109,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("#178 신고 처리·보�
         db.doc(`reports/${id(12)}`).set(resolved("RESOLVED", RESOLVED_AT + 1)),      // 1ms 모자람 → 보존
         db.doc(`reports/${id(13)}`).set(report("SUBMITTED")),                        // 처리 전 → 보존
         db.doc(`reports/${id(14)}`).set(report("RESOLVED")),                         // 완료 시각 없음 → 보존
-        db.doc("accountDeletions/done-old").set(deletion("DONE", RESOLVED_AT)),      // 1년 지났지만 탈퇴 표시라 보류
+        db.doc("accountDeletions/done-old").set(deletion("DONE", RESOLVED_AT)),      // 1년 지남 → 최소 표시로 줄임(#182)
         db.doc("accountDeletions/done-new").set(deletion("DONE", RESOLVED_AT + 1)),  // 보존
         db.doc("accountDeletions/running").set(deletion("RUNNING")),                 // 보존
         db.doc("accountDeletions/failed").set(deletion("FAILED")),                   // 보존
@@ -123,18 +124,21 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("#178 신고 처리·보�
       expect(page.done).toBe(true);
       expect(page.counts).toEqual({
         "report:WOULD_DELETE": 2, "report:NOT_DUE": 1, "report:UNRESOLVED": 1, "report:INVALID_TIME": 1,
-        "deletion:HOLD_DEPENDENTS": 1, "deletion:NOT_DUE": 1, "deletion:NOT_DONE": 2,
+        "deletion:WOULD_MINIMIZE": 1, "deletion:NOT_DUE": 1, "deletion:NOT_DONE": 2,
       });
       expect((await db.doc(`reports/${id(10)}`).get()).updateTime?.isEqual(before!)).toBe(true);
-      expect(await exists("accountDeletions/done-old")).toBe(true);
+      expect((await db.doc("accountDeletions/done-old").get()).get("attempts")).toBe(1); // log 모드는 줄이지 않는다
     });
 
-    it("delete 모드는 1년이 지난 처리 완료 신고만 지우고, 탈퇴 처리 기록은 지우지 않는다. 다시 돌려도 결과가 같다", async () => {
+    it("delete 모드는 1년이 지난 처리 완료 신고는 지우고, 탈퇴 처리 기록은 최소 표시로 줄인다. 다시 돌려도 결과가 같다", async () => {
       await seed();
       const first = await run("delete");
       expect(first.counts["report:DELETED"]).toBe(2);
       expect(first.counts["deletion:DELETED"] ?? 0).toBe(0);
-      expect(first.counts["deletion:HOLD_DEPENDENTS"]).toBe(1);
+      expect(first.counts["deletion:MINIMIZED_NOW"]).toBe(1);
+      // 시도 횟수·시각·uid 필드는 지우고 "탈퇴함" 표시만 남긴다(#182 안 C)
+      expect((await db.doc("accountDeletions/done-old").get()).data()).toEqual({ status: "DONE", minimized: true });
+      expect((await db.doc("accountDeletions/done-new").get()).get("attempts")).toBe(1);
       expect(await exists(`reports/${id(10)}`)).toBe(false);
       expect(await exists(`reports/${id(11)}`)).toBe(false);
       for (const kept of [`reports/${id(12)}`, `reports/${id(13)}`, `reports/${id(14)}`, "accountDeletions/done-new",
@@ -142,6 +146,23 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("#178 신고 처리·보�
       const second = await run("delete");
       expect(second.counts["report:DELETED"] ?? 0).toBe(0);
       expect(second.counts["deletion:DELETED"] ?? 0).toBe(0);
+      expect(second.counts["deletion:MINIMIZED_NOW"] ?? 0).toBe(0);
+      expect(second.counts["deletion:MINIMIZED"]).toBe(1);
+    });
+
+    it("#182 회귀: 끝난 매칭 → 상대 탈퇴 완료 → 1년 뒤 정리 → 후기 조회·작성이 계속 PARTNER_DELETED", async () => {
+      const matchId = "e".repeat(64);
+      await db.doc(`matches/${matchId}`).set({ requestId: matchId, participantUids: ["u0", "u1"], purpose: "스터디",
+        meetingDate: "2026-11-27", startMinute: 600, endMinute: 690, status: "ENDED", endReason: "AUTO", reviewEligible: true,
+        createdAt: Timestamp.fromMillis(SUBMITTED_AT) });
+      await db.doc("accountDeletions/u1").set(deletion("DONE", RESOLVED_AT));
+      const page = await new SafetyRetentionService(db, "delete", () => new Date(ONE_YEAR_LATER)).runPage();
+      expect(page.counts["deletion:MINIMIZED_NOW"]).toBe(1);
+      expect((await db.doc("accountDeletions/u1").get()).data()).toEqual({ status: "DONE", minimized: true });
+      const reviews = new ReviewService(db, () => new Date(ONE_YEAR_LATER));
+      expect((await reviews.get("u0", matchId)).canWrite).toBe(false);
+      await expect(reviews.submit("u0", { matchId, satisfaction: "GREAT", keywords: ["ON_TIME"], comment: null }))
+        .rejects.toMatchObject({ details: expect.objectContaining({ reason: "PARTNER_DELETED" }) });
     });
 
     it("off 모드는 읽지도 않는다", async () => {

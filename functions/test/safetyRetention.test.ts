@@ -48,6 +48,8 @@ describe("#178 보관 판정", () => {
     expect(safetyRetentionDecision("deletion", { status: "FAILED" }, later)).toBe("NOT_DONE");
     expect(safetyRetentionDecision("deletion", { status: "DONE" }, later)).toBe("INVALID_TIME");
     expect(safetyRetentionDecision("deletion", { status: "WEIRD", finishedAt: at(RESOLVED_AT) }, later)).toBe("UNKNOWN_STATUS");
+    // #182: 이미 최소 표시로 줄인 기록은 다시 처리하지 않는다
+    expect(safetyRetentionDecision("deletion", { status: "DONE", minimized: true }, later)).toBe("MINIMIZED");
   });
 
   it("처리 코드는 상태별로 나뉘고 겹치지 않는다", () => {
