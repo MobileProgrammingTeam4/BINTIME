@@ -43,6 +43,8 @@
 
 ### 인증
 
+- #190 동의 UI·로컬 기록 계약은 `docs/PRIVACY-CONSENT-UI.md`를 따른다. 새 로그인은 발송 전에 필수 동의를 받고, 같은 기기 링크 복귀만 대기 이메일과 일치하는 동의 기록으로 복원한다. `signupConsent`는 이메일 해시·동의 버전·시각·성인 재학생 확인을 기기에만 저장하며 서버 전송·백업·다른 기기 이전을 하지 않는다. 공개 약관·방침은 #191의 `LegalPages`를 재사용하고, 문구 변경 시 기록 버전도 검토한다.
+
 - **Firebase Auth 이메일 링크 방식**을 사용합니다. 6자리 OTP 화면을 추가하지 않습니다.
 - 학교 이메일 허용 도메인 검증, **검증된 이메일당 한 계정** 정책, 로그인 복원·로그아웃·탈퇴를 고려합니다.
 - 허용 도메인은 **국민대학교 `@kookmin.ac.kr`만**(하위 도메인 제외, 2026-12-02 SM 결정)입니다. 앱 `EmailVerificationState`·Functions `ALLOWED_EMAIL_SUFFIXES=kookmin.ac.kr`(점 없는 항목 = 정확한 도메인)·`firestore.rules`·`storage.rules`를 함께 바꾸며 `schoolEmailRulesParity` 테스트가 일치를 확인합니다. 프로필 학과 검색은 국민대 공식 목록(`profile/KookminDepartments`, 출처·확인 날짜 포함)입니다. 계약은 `docs/KMU-ONLY.md`. 원스토어 심사용 **정확한 주소 하나** 예외(#185): 서버 `ALLOWED_TEST_EMAILS`·Rules `isReviewer()`(커스텀 클레임 `bintimeReviewer` = 토큰 이메일)·앱 `BuildConfig.REVIEW_TEST_EMAIL`(로컬 값만). 주소는 저장소에 커밋하지 않으며 커밋 값이 비어 있는지 parity 테스트가 검사한다(`docs/KMU-ONLY.md` 7장).
