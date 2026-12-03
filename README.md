@@ -55,7 +55,7 @@ SDK 버전은 현재 `app/build.gradle.kts` 설정 기준입니다. Android Stud
 
 ### 3.1 학교 이메일 인증 및 프로필
 
-- #190 이메일 발송 전 동의 바텀시트·기기 내 동의 버전/시각 보관·알림 권한 사전 안내는 [`docs/PRIVACY-CONSENT-UI.md`](./docs/PRIVACY-CONSENT-UI.md)를 따릅니다. 같은 기기의 링크 복귀는 저장된 대기 이메일과 동의 기록을 함께 확인합니다. 동의 기록은 서버에 전송하지 않으며 기기 백업·이전에서 제외합니다. 약관·방침 전문은 #191의 공통 `LegalPages`로 공개 페이지를 엽니다(#186·#191 미병합 의존성은 인수인계 문서 참고).
+- #190 이메일 발송 전 동의 바텀시트·기기 내 동의 버전/시각 보관·알림 권한 사전 안내는 [`docs/PRIVACY-CONSENT-UI.md`](./docs/PRIVACY-CONSENT-UI.md)를 따릅니다. 같은 기기의 링크 복귀는 저장된 대기 이메일과 동의 기록을 함께 확인합니다. 동의 기록은 서버에 전송하지 않으며 기기 백업·이전에서 제외합니다. #186에서 병합한 [`가입 동의 고지`](./docs/SIGNUP-CONSENT.md)를 표시하고, 약관·방침 전문은 #191의 공통 `LegalPages`로 공개 페이지를 엽니다. 코드 병합과 Hosting 게시는 별도 단계입니다.
 
 - 인증 방식은 **Firebase 이메일 링크 인증**입니다. **6자리 인증번호 입력 방식으로 구현하지 않습니다.**
 - 메일의 로그인 링크는 `bintime-mobile.firebaseapp.com/__/auth/links`를 거쳐 앱으로 돌아옵니다. 자동 연결(App Links)에 필요한 `hosting/.well-known/assetlinks.json`(앱 서명 SHA-256 목록)과 지문 추가·게시 절차는 [`docs/APP-LINKS-86.md`](./docs/APP-LINKS-86.md)를 따릅니다.

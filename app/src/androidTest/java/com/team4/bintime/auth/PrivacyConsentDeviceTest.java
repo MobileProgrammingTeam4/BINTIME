@@ -151,6 +151,33 @@ public class PrivacyConsentDeviceTest {
         }
     }
 
+    @Test public void legalDetailsOpenPublicPagesWithoutCheckingConsent() {
+        android.app.Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        android.content.IntentFilter filter = new android.content.IntentFilter(android.content.Intent.ACTION_VIEW);
+        filter.addCategory(android.content.Intent.CATEGORY_BROWSABLE);
+        filter.addDataScheme("https");
+        // 브라우저 실행을 가로채 실제 네트워크 없이 전문 보기 액션만 검증한다.
+        android.app.Instrumentation.ActivityMonitor monitor = instrumentation.addMonitor(filter,
+                new android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_CANCELED, null), true);
+        try (ActivityScenario<EmailAuthActivity> scenario = ActivityScenario.launch(EmailAuthActivity.class)) {
+            scenario.onActivity(a -> {
+                assertEquals("https://bintime-mobile.web.app/privacy", com.team4.bintime.profile.LegalPages.Page.PRIVACY.url());
+                assertEquals("https://bintime-mobile.web.app/terms", com.team4.bintime.profile.LegalPages.Page.TERMS.url());
+                ((EditText) a.findViewById(R.id.etEmail)).setText("consent-links@kookmin.ac.kr");
+                a.findViewById(R.id.btnPrimaryAction).performClick();
+                a.getSupportFragmentManager().executePendingTransactions();
+                View v = sheet(a).requireView();
+                v.findViewById(R.id.privacyConsentDetails).performClick();
+                assertEquals(1, monitor.getHits());
+                v.findViewById(R.id.consentTermsDetails).performClick();
+                assertEquals(2, monitor.getHits());
+                assertFalse(((MaterialCheckBox) v.findViewById(R.id.privacyConsent)).isChecked());
+                assertFalse(((MaterialCheckBox) v.findViewById(R.id.consentTerms)).isChecked());
+                assertFalse(v.findViewById(R.id.consentConfirm).isEnabled());
+            });
+        } finally { instrumentation.removeMonitor(monitor); }
+    }
+
     private static AuthConsentSheet sheet(EmailAuthActivity a) {
         AuthConsentSheet sheet = (AuthConsentSheet) a.getSupportFragmentManager().findFragmentByTag(AuthConsentSheet.TAG);
         assertNotNull(sheet);
