@@ -34,6 +34,31 @@ val reviewTestEmail: String = run {
     value
 }
 
+// BT-053 release 서명(출시 키). 키스토어·비밀번호는 커밋하지 않는다(docs/BT-053.md 4장).
+// local.properties 의 bintime.release.storeFile·storePassword·keyAlias·keyPassword 또는 -Pbintime.release.*=... 로만 넣는다.
+// 값은 서명에만 쓰고 로그·BuildConfig·리소스에 넣지 않는다. 오류 메시지에는 빠진 키 이름만 적는다.
+// 값이 없으면 debug·CI·동기화는 그대로이고, release 패키징 작업이 실제로 실행될 때만 멈춘다(서명 안 된 APK 방지).
+val releaseSigningKeys = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+val releaseSigning: Map<String, String> = run {
+    val local = Properties()
+    val localFile = rootProject.file("local.properties")
+    if (localFile.exists()) localFile.inputStream().use { local.load(it) }
+    releaseSigningKeys.mapNotNull { key ->
+        val name = "bintime.release.$key"
+        val value = ((findProperty(name) as String?) ?: local.getProperty(name))?.trim()
+        if (value.isNullOrEmpty()) null else key to value
+    }.toMap()
+}
+val releaseSigningProblem: String? = run {
+    val missing = releaseSigningKeys.filter { it !in releaseSigning }.map { "bintime.release.$it" }
+    when {
+        missing.isNotEmpty() -> "release 서명 값 없음: ${missing.joinToString()} (docs/BT-053.md 4장)"
+        !rootProject.file(releaseSigning.getValue("storeFile")).isFile ->
+            "release 서명 값 없음: bintime.release.storeFile 의 파일이 없음 (docs/BT-053.md 4장)"
+        else -> null
+    }
+}
+
 android { 
     namespace = "com.team4.bintime"
     compileSdk {
@@ -55,6 +80,21 @@ android {
             if (firebaseProjectId != null) "$firebaseProjectId.firebaseapp.com" else "auth.invalid"
         buildConfigField("String", "REVIEW_TEST_EMAIL", "\"$reviewTestEmail\"")
     }
+    signingConfigs {
+        if (releaseSigningProblem == null) {
+            create("release") {
+                storeFile = rootProject.file(releaseSigning.getValue("storeFile"))
+                storePassword = releaseSigning.getValue("storePassword")
+                keyAlias = releaseSigning.getValue("keyAlias")
+                keyPassword = releaseSigning.getValue("keyPassword")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (releaseSigningProblem == null) signingConfig = signingConfigs.getByName("release")
+        }
+    }
     buildFeatures {
         buildConfig = true
     }
@@ -64,6 +104,12 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+// 서명 값이 없으면 release APK·AAB 를 만드는 작업이 실행될 때만 멈춘다(설정·debug 작업에는 영향 없음).
+releaseSigningProblem?.let { problem ->
+    tasks.matching { it.name in setOf("packageRelease", "packageReleaseBundle", "bundleRelease") }.configureEach {
+        doFirst { throw GradleException(problem) }
     }
 }
 tasks.withType<JavaCompile> {

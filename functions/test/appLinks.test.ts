@@ -19,6 +19,8 @@ const hosting = firebase.hosting as { public: string; ignore?: string[]; headers
 const assetLinksPath = `${hosting.public}/.well-known/assetlinks.json`;
 const statements = JSON.parse(read(assetLinksPath)) as Statement[];
 const applicationId = read("app/build.gradle.kts").match(/applicationId\s*=\s*"([^"]+)"/)?.[1];
+/** BT-053 출시 키 SHA-256(공개 값). 키스토어·비밀번호는 저장소에 두지 않는다(docs/BT-053.md 4장). */
+const RELEASE_SHA256 = "DC:BA:84:EE:81:82:5A:6F:5A:EC:5C:9C:7E:48:40:75:5F:8B:00:33:58:88:B2:E3:A4:B3:AC:D4:7B:C5:87:57";
 
 describe("#86 이메일 링크 App Links 설정", () => {
   it("firebase.json 이 Hosting 폴더의 assetlinks.json 을 JSON 으로 게시한다", () => {
@@ -43,6 +45,10 @@ describe("#86 이메일 링크 App Links 설정", () => {
     expect(prints.length).toBeGreaterThan(0);
     for (const p of prints) expect(p, p).toMatch(/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
     expect(new Set(prints).size).toBe(prints.length);
+  });
+
+  it("BT-053 출시 키(release) 지문이 들어 있다(설치되는 release 앱의 링크 복귀)", () => {
+    expect(statements[0].target.sha256_cert_fingerprints).toContain(RELEASE_SHA256);
   });
 
   it("Manifest 의 자동 확인 intent-filter 가 Hosting 기본 도메인의 /__/auth/links 를 받는다", () => {
