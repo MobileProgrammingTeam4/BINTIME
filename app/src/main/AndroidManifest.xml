@@ -1,14 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
+        android:name=".common.BinTimeApplication"
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@mipmap/ic_launcher"
         android:label="BIN TIME"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.BinTime">
+        <service android:name=".notification.BinTimeMessagingService" android:exported="false">
+            <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
+        </service>
 
+        <!-- 최초 가입: 온보딩 → 학교 이메일 인증 → 시간표 등록 → 프로필 생성 → 메인 -->
         <activity
-            android:name=".MainActivity"
+            android:name=".auth.OnboardingActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -16,7 +26,67 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".MainActivity" android:exported="false" />
+        <!-- BT-013: 메일의 로그인 링크가 Firebase Hosting 기본 도메인(/__/auth/links)을 거쳐 이 화면으로 돌아온다 -->
+        <activity
+            android:name=".auth.EmailAuthActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="${authLinkHost}"
+                    android:pathPrefix="/__/auth/links" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".profile.ProfileSetupActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".profile.DepartmentSearchActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".timetable.TimetableSelectModeActivity" android:exported="false" />
+        <activity
+            android:name=".timetable.CourseDirectInputActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".timetable.CourseModifyActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".timetable.TimetableUploadActivity" android:exported="false" />
+        <activity android:name=".timetable.TimetableReviewActivity" android:exported="false" />
+        <activity android:name=".timetable.TimetableRegistrationActivity" android:exported="false" />
         <activity android:name=".matching.FilterActivity" />
         <activity android:name=".matching.ProfileDetailActivity" />
+        <activity android:name=".request.MatchAcceptedActivity" android:exported="false" />
+        <activity android:name=".notification.NotificationSettingsActivity" android:exported="false" />
+        <activity android:name=".profile.BlockedUsersActivity" android:exported="false" />
+        <!-- BT-053 오픈소스 라이선스: 앱 기본 테마는 앱바가 없어 제목·뒤로가기가 보이도록 앱바 있는 테마를 쓴다 -->
+        <activity
+            android:name="com.google.android.gms.oss.licenses.OssLicensesMenuActivity"
+            android:theme="@style/Theme.Material3.Light" />
+        <activity
+            android:name="com.google.android.gms.oss.licenses.OssLicensesActivity"
+            android:theme="@style/Theme.Material3.Light" />
+        <activity
+            android:name=".chat.ChatRoomActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".review.ReviewWriteActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".review.ReviewDetailActivity" android:exported="false" />
+        <activity
+            android:name=".report.ReportActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

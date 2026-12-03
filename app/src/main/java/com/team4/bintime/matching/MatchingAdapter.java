@@ -41,7 +41,7 @@ public class MatchingAdapter extends RecyclerView.Adapter<MatchingAdapter.Holder
     public void onBindViewHolder(@NonNull Holder h, int position) {
         MatchCandidate c = items.get(position);
         MatchSummaryBinder.bind(h.summary, c, false);
-        h.intro.setText(c.intro);
+        com.team4.bintime.common.OptionalViews.text(h.intro, c.intro); // 소개 없으면 줄을 숨긴다(BT-055)
 
         h.tagRow.removeAllViews();
         addTag(h.tagRow, c.purpose, true); // 상대의 매칭 목적은 항상 강조

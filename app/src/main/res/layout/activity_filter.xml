@@ -102,7 +102,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"
-                android:text="선호 태그 (복수 선택 가능)"
+                android:text="@string/filter_tags_title"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -111,7 +111,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="상대와 선택한 선호 태그가 겹치면 표시해 드릴게요"
+                android:text="@string/filter_tags_description"
                 android:textColor="@color/text_tertiary"
                 android:textSize="12sp" />
 
@@ -119,10 +119,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:drawableStart="@drawable/ic_sparkles"
-                android:drawablePadding="4dp"
+                android:id="@+id/filterSavedTagLabel"
                 android:gravity="center_vertical"
-                android:text="AI 추천"
+                android:text="@string/filter_saved_tags"
                 android:textColor="@color/action_primary"
                 android:textSize="12sp" />
 
@@ -154,9 +153,17 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:text="내 프로필의 선호 태그도 함께 변경돼요"
+                android:text="@string/filter_profile_sync_notice"
                 android:textColor="@color/text_tertiary"
                 android:textSize="12sp" />
+            <TextView android:id="@+id/filterTagState" style="@style/Widget.BinTime.ProfileError"
+                android:layout_marginTop="12dp" android:accessibilityLiveRegion="polite" />
+            <TextView android:id="@+id/btnRetryTags" android:layout_width="wrap_content" android:layout_height="48dp"
+                android:gravity="center_vertical" android:text="@string/filter_tags_retry" android:textColor="@color/action_primary"
+                android:clickable="true" android:focusable="true" android:visibility="gone" />
+            <TextView android:id="@+id/btnProfileTags" android:layout_width="wrap_content" android:layout_height="48dp"
+                android:gravity="center_vertical" android:text="@string/filter_profile_edit" android:textColor="@color/action_primary"
+                android:clickable="true" android:focusable="true" />
         </LinearLayout>
     </ScrollView>
 
