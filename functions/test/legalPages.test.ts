@@ -46,11 +46,12 @@ describe("처리방침·약관 공개 페이지", () => {
         expect(html).not.toMatch(/<script|<link|<iframe|@import|url\(/i);
       });
 
-      it("다른 문서로 링크하고 연락처와 시행일 자리를 둔다", () => {
+      it("다른 문서로 링크하고 연락처와 시행일(방침 게시일 2026-12-03)을 적는다", () => {
         const html = read(file);
         expect(html).toContain(`href="${page.other}"`);
         expect(html).toContain("bin-time@googlegroups.com");
-        expect(html).toContain("[방침 게시일]");
+        expect(html).toContain("<code>2026-12-03</code>");
+        expect(html).not.toContain("[방침 게시일]");
       });
     });
   }
