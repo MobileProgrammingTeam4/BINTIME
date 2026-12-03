@@ -38,6 +38,7 @@ public class EmailAuthActivity extends AppCompatActivity {
 
     private static final String STATE_AUTH = "authState";
     private static final String STATE_OTHER_DEVICE_LINK = "otherDeviceLink";
+    private static final String STATE_CONSENT_EMAIL = "consentedEmail";
     /** 시연용: 발송한 적 없는 형식의 링크. */
     private static final String DEMO_INVALID_LINK = MockAuthRepository.LINK_PREFIX + "invalid";
 
@@ -65,6 +66,8 @@ public class EmailAuthActivity extends AppCompatActivity {
 
     private TextView tvSecondaryAction;
     private TextView btnPrimaryAction;
+    private String consentedEmail;
+    private ConsentRecordStore consentRecords;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -72,6 +75,7 @@ public class EmailAuthActivity extends AppCompatActivity {
         setContentView(R.layout.activity_email_auth);
 
         authRepository = AuthRepositories.get(this);
+        consentRecords = new ConsentRecordStore(this);
         if (authRepository instanceof MockAuthRepository) {
             mockRepository = (MockAuthRepository) authRepository;
         }
@@ -85,6 +89,7 @@ public class EmailAuthActivity extends AppCompatActivity {
         }
 
         initViews();
+        if (savedInstanceState != null) consentedEmail = savedInstanceState.getString(STATE_CONSENT_EMAIL);
         bindEvents();
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -115,6 +120,12 @@ public class EmailAuthActivity extends AppCompatActivity {
         super.onSaveInstanceState(outState);
         outState.putSerializable(STATE_AUTH, authState);
         outState.putString(STATE_OTHER_DEVICE_LINK, otherDeviceLink);
+        outState.putString(STATE_CONSENT_EMAIL, consentedEmail);
+    }
+
+    @Override protected void onRestoreInstanceState(@NonNull Bundle state) {
+        super.onRestoreInstanceState(state);
+        updateUiForState(authState.getStatus());
     }
 
     /**
@@ -150,12 +161,15 @@ public class EmailAuthActivity extends AppCompatActivity {
         }
 
         String pendingEmail = authRepository.getPendingEmail();
-        if (pendingEmail != null && !pendingEmail.isEmpty()) {
+        if (pendingEmail != null && !pendingEmail.isEmpty() && consentRecords.matches(pendingEmail)) {
             authState.setEmail(pendingEmail);
+            // 발송 성공 후 저장된 pendingEmail과 기기의 동의 기록을 함께 확인한다.
+            consentedEmail = pendingEmail;
+            etEmail.setText(pendingEmail);
             onVerificationLinkOpened(pendingEmail, link);
         } else {
             otherDeviceLink = link;
-            etEmail.setText("");
+            etEmail.setText(pendingEmail == null ? "" : pendingEmail);
             updateUiForState(EmailVerificationState.Status.DIFFERENT_DEVICE);
         }
     }
@@ -177,10 +191,23 @@ public class EmailAuthActivity extends AppCompatActivity {
     }
 
     private void bindEvents() {
+        getSupportFragmentManager().setFragmentResultListener(AuthConsentSheet.TAG, this, (key, result) -> {
+            String email = result.getString("email");
+            if (requestInFlight || viewModel.isVerifying() || email == null
+                    || !email.equalsIgnoreCase(currentActionEmail())
+                    || !authState.getStatus().name().equals(result.getString("status"))) return;
+            if (!consentRecords.record(email)) {
+                Toast.makeText(this, R.string.consent_save_failed, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            consentedEmail = email;
+            performPrimaryAction();
+        });
         // 실시간 이메일 도메인 유효성 검증
         etEmail.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int count, int after) {
+                if (consentedEmail != null && !consentedEmail.equalsIgnoreCase(s.toString().trim())) consentedEmail = null;
                 validateInputEmail();
             }
             @Override public void afterTextChanged(Editable s) {}
@@ -189,21 +216,7 @@ public class EmailAuthActivity extends AppCompatActivity {
         // 메인 액션 버튼 클릭
         btnPrimaryAction.setOnClickListener(v -> {
             if (requestInFlight || viewModel.isVerifying()) return;
-            switch (authState.getStatus()) {
-                case INPUT:
-                    sendEmailLink();
-                    break;
-                case SENT:
-                case EXPIRED:
-                case INVALID_LINK:
-                    resendEmailLink();
-                    break;
-                case DIFFERENT_DEVICE:
-                    completeDifferentDeviceAuth();
-                    break;
-                default:
-                    break;
-            }
+            performPrimaryAction();
         });
 
         // 보조 액션 버튼 클릭 (이메일 다시 입력하기 등)
@@ -264,6 +277,7 @@ public class EmailAuthActivity extends AppCompatActivity {
     }
 
     private void setPrimaryButtonEnabled(boolean enabled) {
+        enabled = enabled && !requestInFlight && !viewModel.isVerifying();
         btnPrimaryAction.setEnabled(enabled);
         if (enabled) {
             btnPrimaryAction.setBackgroundResource(R.drawable.bg_pill_primary);
@@ -275,6 +289,7 @@ public class EmailAuthActivity extends AppCompatActivity {
     }
 
     private void sendEmailLink() {
+        if (!requirePrivacyConsent()) return;
         String email = etEmail.getText().toString().trim();
         if (!EmailVerificationState.isValidUniversityEmail(email)) {
             showEmailHelper(getString(R.string.auth_error_invalid_domain));
@@ -284,6 +299,7 @@ public class EmailAuthActivity extends AppCompatActivity {
         if (email.equalsIgnoreCase(authState.getEmail()) && isResendCoolingDown()) return;
 
         requestInFlight = true;
+        updateUiForState(authState.getStatus());
         authRepository.sendSignInLink(email, new AuthRepository.Callback<Void>() {
             @Override
             public void onSuccess(Void result) {
@@ -299,11 +315,13 @@ public class EmailAuthActivity extends AppCompatActivity {
                 requestInFlight = false;
                 if (isFinishing() || isDestroyed()) return;
                 Toast.makeText(EmailAuthActivity.this, message, Toast.LENGTH_SHORT).show();
+                updateUiForState(authState.getStatus());
             }
         });
     }
 
     private void resendEmailLink() {
+        if (!requirePrivacyConsent()) return;
         String email = authState.getEmail();
         if (email.isEmpty()) {
             email = etEmail.getText().toString().trim();
@@ -311,6 +329,7 @@ public class EmailAuthActivity extends AppCompatActivity {
         if (isResendCoolingDown()) return;
 
         requestInFlight = true;
+        updateUiForState(authState.getStatus());
         final String target = email;
         authRepository.resendSignInLink(target, new AuthRepository.Callback<Void>() {
             @Override
@@ -328,6 +347,7 @@ public class EmailAuthActivity extends AppCompatActivity {
                 requestInFlight = false;
                 if (isFinishing() || isDestroyed()) return;
                 Toast.makeText(EmailAuthActivity.this, message, Toast.LENGTH_SHORT).show();
+                updateUiForState(authState.getStatus());
             }
         });
     }
@@ -341,6 +361,7 @@ public class EmailAuthActivity extends AppCompatActivity {
     }
 
     private void completeDifferentDeviceAuth() {
+        if (!requirePrivacyConsent()) return;
         String email = etEmail.getText().toString().trim();
         if (!EmailVerificationState.isValidUniversityEmail(email)) {
             showEmailHelper(getString(R.string.auth_error_invalid_domain));
@@ -355,8 +376,45 @@ public class EmailAuthActivity extends AppCompatActivity {
      * 저장소 검증을 통과해야만 첫 가입의 시간표 등록 또는 기존 계정의 메인 화면으로 이동한다.
      */
     private void onVerificationLinkOpened(String email, String link) {
+        if (!requirePrivacyConsent()) return;
+        // 다른 기기 인증도 실패 뒤 만료/잘못된 링크 화면에서 같은 이메일로 재발송할 수 있게 보존한다.
+        authState.setEmail(email);
         // 검증과 프로필 조회는 ViewModel 이 들고 있어 도중에 화면이 회전해도 결과가 새 Activity 로 전달된다.
         viewModel.verify(authRepository, ProfileRepositories.get(this), email, link);
+    }
+
+    private boolean requirePrivacyConsent() {
+        if (hasRequiredConsent()) return true;
+        String email = currentActionEmail();
+        if (!EmailVerificationState.isValidUniversityEmail(email)) return false;
+        if (!getSupportFragmentManager().isStateSaved()
+                && getSupportFragmentManager().findFragmentByTag(AuthConsentSheet.TAG) == null) {
+            hideKeyboard();
+            // 즉시 등록해야 다음 클릭에서도 같은 태그를 찾아 중복 시트를 막는다.
+            AuthConsentSheet.create(email, authState.getStatus()).showNow(getSupportFragmentManager(), AuthConsentSheet.TAG);
+        }
+        return false;
+    }
+
+    private boolean hasRequiredConsent() {
+        return consentedEmail != null && consentedEmail.equalsIgnoreCase(currentActionEmail());
+    }
+
+    private String currentActionEmail() {
+        switch (authState.getStatus()) {
+            case SENT: case EXPIRED: case INVALID_LINK: return authState.getEmail();
+            default: return etEmail.getText().toString().trim();
+        }
+    }
+
+    private void performPrimaryAction() {
+        if (requestInFlight || viewModel.isVerifying()) return;
+        switch (authState.getStatus()) {
+            case INPUT: sendEmailLink(); break;
+            case SENT: case EXPIRED: case INVALID_LINK: resendEmailLink(); break;
+            case DIFFERENT_DEVICE: completeDifferentDeviceAuth(); break;
+            default: break;
+        }
     }
 
     /** ViewModel 이 전달한 검증 결과 처리. 회전 전에 끝난 결과도 새 Activity 가 한 번만 받는다. */
@@ -524,6 +582,9 @@ public class EmailAuthActivity extends AppCompatActivity {
             default:
                 break;
         }
+
+        boolean busy = requestInFlight || viewModel.isVerifying();
+        if (busy) setPrimaryButtonEnabled(false);
 
         // 입력창이 없는 화면(발송 완료·만료·잘못된 링크)에서는 키보드를 내려 코드 입력 화면으로 오해하지 않게 한다.
         if (layoutEmailInputSection.getVisibility() != View.VISIBLE) hideKeyboard();

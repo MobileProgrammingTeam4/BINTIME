@@ -43,9 +43,11 @@
 
 ### 인증
 
+- #190 동의 UI·로컬 기록 계약은 `docs/PRIVACY-CONSENT-UI.md`를 따른다. 새 로그인은 발송 전에 필수 동의를 받고, 같은 기기 링크 복귀만 대기 이메일과 일치하는 동의 기록으로 복원한다. `signupConsent`는 이메일 해시·동의 버전·시각·성인 재학생 확인을 기기에만 저장하며 서버 전송·백업·다른 기기 이전을 하지 않는다. 공개 약관·방침은 #191의 `LegalPages`를 재사용하고, 문구 변경 시 기록 버전도 검토한다.
+
 - **Firebase Auth 이메일 링크 방식**을 사용합니다. 6자리 OTP 화면을 추가하지 않습니다.
 - 학교 이메일 허용 도메인 검증, **검증된 이메일당 한 계정** 정책, 로그인 복원·로그아웃·탈퇴를 고려합니다.
-- 허용 도메인은 **국민대학교 `@kookmin.ac.kr`만**(하위 도메인 제외, 2026-12-02 SM 결정)입니다. 앱 `EmailVerificationState`·Functions `ALLOWED_EMAIL_SUFFIXES=kookmin.ac.kr`(점 없는 항목 = 정확한 도메인)·`firestore.rules`·`storage.rules`를 함께 바꾸며 `schoolEmailRulesParity` 테스트가 일치를 확인합니다. 프로필 학과 검색은 국민대 공식 목록(`profile/KookminDepartments`, 출처·확인 날짜 포함)입니다. 계약은 `docs/KMU-ONLY.md`.
+- 허용 도메인은 **국민대학교 `@kookmin.ac.kr`만**(하위 도메인 제외, 2026-12-02 SM 결정)입니다. 앱 `EmailVerificationState`·Functions `ALLOWED_EMAIL_SUFFIXES=kookmin.ac.kr`(점 없는 항목 = 정확한 도메인)·`firestore.rules`·`storage.rules`를 함께 바꾸며 `schoolEmailRulesParity` 테스트가 일치를 확인합니다. 프로필 학과 검색은 국민대 공식 목록(`profile/KookminDepartments`, 출처·확인 날짜 포함)입니다. 계약은 `docs/KMU-ONLY.md`. 원스토어 심사용 **정확한 주소 하나** 예외(#185): 서버 `ALLOWED_TEST_EMAILS`·Rules `isReviewer()`(커스텀 클레임 `bintimeReviewer` = 토큰 이메일)·앱 `BuildConfig.REVIEW_TEST_EMAIL`(로컬 값만). 주소는 저장소에 커밋하지 않으며 커밋 값이 비어 있는지 parity 테스트가 검사한다(`docs/KMU-ONLY.md` 7장).
 - UID를 신뢰할 수 있는 토큰/SDK에서 확인합니다. 요청 본문의 UID를 신원으로 사용하지 않습니다.
 
 ### 시간표·매칭
@@ -94,7 +96,7 @@
 | **2** | BT-013~024 | 링크 인증/시간표/요청/채팅 연결 + Gemini 서버 기반, 2계정 시연 |
 | **3** | BT-025~037 | AI 매칭률, 수락·채팅 E2E, 이미지 인식 검증 |
 | **4** | BT-038~051 | 종료·후기·답장·장소·보존·알림 통합, **BT-050 Feature Freeze**(`docs/BT-050.md`) |
-| **5** | BT-052~061 | 회귀·보안·동시성·AI 검증, APK·발표(`docs/BT-053.md`, 앱 아이콘 포함) |
+| **5** | BT-052~061 | 회귀·보안·동시성·AI 검증, APK·발표(`docs/BT-053.md`, 앱 아이콘·출시 버전·오픈소스 라이선스 고지 포함) |
 
 **P0 42 / P1 18 / P2 1**. 원본 Issue의 우선순위를 임의로 하향/상향하지 마세요. 특히 **AI 매칭 점수(BT-027/028)는 P0**, 이미지 인식(BT-025/026)은 P1, AI 답장/장소(BT-041/042)는 P1, 종료 후 채팅(BT-043)과 시간표 변경에 따른 기존 데이터 보존(BT-047)은 P0입니다. **우선순위는 구식 README/AGENTS 초안보다 기존 61개 Issues가 우선**합니다.
 
@@ -126,6 +128,9 @@ hosting/.well-known/assetlinks.json   # #86 이메일 링크 App Links, docs/APP
 
 - Java 클래스 `PascalCase`, 필드/메서드 `camelCase`, 상수 `UPPER_SNAKE_CASE`, XML 리소스 `snake_case`.
 - 런처 아이콘은 적응형(`mipmap-anydpi-v26/ic_launcher*.xml` → 배경 `drawable/ic_launcher_background.xml`, 전경 `drawable-*dpi/ic_launcher_foreground.png`)입니다. 바꿀 때는 `docs/BT-053.md` 1장을 따릅니다.
+- 출시 버전은 `app/build.gradle.kts`의 `versionCode`·`versionName`입니다(원스토어 첫 출시 2 / `1.0.0`). 원스토어에 새로 올릴 때마다 `versionCode`를 1씩 올립니다(`docs/BT-053.md` 2장).
+- 마이 → 이용약관 및 개인정보 처리방침은 선택 창(`profile/LegalPagesDialog`)에서 고른 공개 페이지(`https://bintime-mobile.web.app/privacy`·`/terms`, Hosting)를 브라우저로 엽니다(`profile/LegalPages`). 본문은 `docs/PRIVACY-POLICY-DRAFT.md`·`docs/TERMS-OF-SERVICE.md`를 고치고 `scripts/legal-md2html.py`로 다시 만듭니다.
+- 오픈소스 라이선스 고지는 `oss-licenses-plugin`이 빌드 때 자동으로 모읍니다(마이 → 오픈소스 라이선스, `docs/BT-053.md` 3장). 의존성을 추가해도 목록을 손으로 고치지 않습니다. debug 빌드에는 실제 목록 대신 한 줄만 보입니다.
 - 네트워크·Gemini 작업으로 UI 스레드를 멈추지 않습니다. 로딩/빈 화면/오류/재시도 및 중복 클릭 방지를 구현합니다.
 - Firebase 리스너 등록과 해제는 Android Lifecycle에 맞춥니다. 비동기 콜백이 이미 종료된 화면을 변경하지 않게 합니다.
 
@@ -184,9 +189,9 @@ userChatRooms/{uid}/{chatRoomId}
 | 탈퇴 계약 | `deleteAccount()`(입력 없음, 토큰 UID만): 검색 제외 → 대기 요청 `terminalReason=ACCOUNT_DELETED` 정리 → ACTIVE 매칭 `ENDED`·`endReason=ACCOUNT_DELETED`·`reviewEligible=false` → 채팅방 나가기(보관, 메시지 유지) → 개인 데이터·Storage·`userChatRooms/{uid}` 삭제 → Auth 삭제. 상대 기록(요청·매칭 스냅샷)은 UID만 남겨 보존. 서버 전용 `accountDeletions/{uid}`로 이어하기. #132: 매칭 종료는 BT-038처럼 `chatPairs.stateRevision`·`roomStateJobs`, 방 나가기는 BT-043 `chatPairs` lease와 `chatLeaveJobs`(lease 중이면 `CHAT_LINK_BUSY`로 미룸), 알림 기기 토큰·설정·공강 알림 예약 삭제와 대기·전송 중 푸시 `SKIPPED`. 계약은 `docs/BT-045.md` |
 | `reviews` | BT-044: `reviews/{matchId}_{authorUid}` = `matchId`·`authorUid`·`targetUid`·`satisfaction`(BAD/GOOD/GREAT)·`keywords`(enum 이름)·`comment`(100자, 없으면 null)·`createdAt`. 매칭·작성자당 1건, 수정·삭제 없음. **서버 전용**(Rules 규칙 없음): `submitReview({matchId, satisfaction, keywords, comment})`가 참여자·ENDED·`reviewEligible === true`·상대 `accountDeletions` 없음을 확인하고, `getMatchReview({matchId})`는 내 후기는 항상, 상대 후기는 내 후기가 있을 때만 돌려줌. 계약은 `docs/BT-044.md` |
 | `reports` | 참여·작성 권한, 개인정보 최소 수집 |
-| 신고 계약 | `submitReport({targetUid, matchId|null, reasons, detail, alsoBlock})`만 저장. `reports/{reportId}`(신고자·대상 UID·matchId·사유·직접 입력 ≤500자·status·createdAt)는 일반 사용자 읽기·쓰기 모두 거부. 같은 신고자·대상·매칭당 1건(`ALREADY_REPORTED`). matchId가 있으면 두 사람이 참여자여야 함. 함께 차단은 BT-046 차단 서비스. #178: 처리는 서버 전용 도구로만 `status` `SUBMITTED`→`RESOLVED`/`DISMISSED`·`resolutionCode`·`resolvedAt`(완료 상태 변경 불가), 보관 정리는 처리 완료 1년 뒤 삭제·`SUBMITTED` 보존(기본 log, 운영 미활성). `accountDeletions`는 후기 `PARTNER_DELETED`·채팅 `assertNoDeletion`의 탈퇴 표시라 그 경로 보완 전까지 지우지 않음(`HOLD_DEPENDENTS`). 계약은 `docs/BT-051.md` |
+| 신고 계약 | `submitReport({targetUid, matchId|null, reasons, detail, alsoBlock})`만 저장. `reports/{reportId}`(신고자·대상 UID·matchId·사유·직접 입력 ≤500자·status·createdAt)는 일반 사용자 읽기·쓰기 모두 거부. 같은 신고자·대상·매칭당 1건(`ALREADY_REPORTED`). matchId가 있으면 두 사람이 참여자여야 함. 함께 차단은 BT-046 차단 서비스. #178: 처리는 서버 전용 도구로만 `status` `SUBMITTED`→`RESOLVED`/`DISMISSED`·`resolutionCode`·`resolvedAt`(완료 상태 변경 불가), 보관 정리는 처리 완료 1년 뒤 삭제·`SUBMITTED` 보존(기본 log, 운영 미활성). `accountDeletions`는 후기 `PARTNER_DELETED`·채팅 `assertNoDeletion`·알림의 탈퇴 표시라 `DONE` 1년 뒤 지우지 않고 `{status: "DONE", minimized: true}`로 줄임(#182). 계약은 `docs/BT-051.md` |
 | `aiUsage` | BT-024 Gemini 게이트웨이의 사용자별 하루 호출 수(`uid`, `date`, `counts.{task}`, `lastCalledAtMs.{task}`, `total`, `updatedAt`). 날짜는 `Asia/Seoul`. **서버 전용**: Admin SDK만 쓰고 Rules는 앱 읽기·쓰기 모두 거부. 계약은 `docs/BT-024.md` |
-| `matchScores` | BT-028 AI 점수 캐시(`searcherUid`, `candidateUid`, `inputHash`, `score`, `reasons`, `suggestedActivity`, `expiresAt`, `updatedAt`). **서버 전용**: Rules에 규칙이 없어 앱 읽기·쓰기 모두 거부. 계약은 `docs/BT-028.md` |
+| `matchScores` | BT-028 AI 점수 캐시(`searcherUid`, `candidateUid`, `inputHash`, `score`, `reasons`, `suggestedActivity`, `expiresAt`, `updatedAt`; `expiresAt`은 Timestamp이며 Firestore TTL 대상, `firestore.indexes.json` `fieldOverrides`). **서버 전용**: Rules에 규칙이 없어 앱 읽기·쓰기 모두 거부. 계약은 `docs/BT-028.md` |
 
 시간 규칙:
 

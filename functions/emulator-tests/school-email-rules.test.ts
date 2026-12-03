@@ -14,7 +14,7 @@ const PROFILE = "publicProfiles/fixture-student";
 const PHOTO = "profileImages/fixture-student/profile.jpg";
 const JPEG = { contentType: "image/jpeg" };
 
-type Token = { email?: string; email_verified?: boolean };
+type Token = { email?: string; email_verified?: boolean; bintimeReviewer?: unknown };
 const accounts: Record<string, Token> = {
   school: { email: "reader@kookmin.ac.kr", email_verified: true },
   schoolUpper: { email: "Reader@Kookmin.AC.KR", email_verified: true },
@@ -27,6 +27,13 @@ const accounts: Record<string, Token> = {
   lookalike: { email: "x@kookmin.ac.kr.example.com", email_verified: true },
   lookalikePrefix: { email: "x@evilkookmin.ac.kr", email_verified: true },
   noEmail: {},
+  // #185 심사용 계정 예외(커스텀 클레임 bintimeReviewer). 주소는 가짜 example 주소만 쓴다.
+  reviewer: { email: "reviewer@example.com", email_verified: true, bintimeReviewer: "reviewer@example.com" },
+  reviewerUpper: { email: "Reviewer@Example.COM", email_verified: true, bintimeReviewer: "reviewer@example.com" },
+  reviewerUnverified: { email: "reviewer@example.com", email_verified: false, bintimeReviewer: "reviewer@example.com" },
+  reviewerOtherEmail: { email: "someone@example.com", email_verified: true, bintimeReviewer: "reviewer@example.com" },
+  reviewerAlias: { email: "reviewer+1@example.com", email_verified: true, bintimeReviewer: "reviewer@example.com" },
+  reviewerClaimNotString: { email: "reviewer@example.com", email_verified: true, bintimeReviewer: true },
 };
 
 let env: RulesTestEnvironment;
@@ -73,6 +80,19 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_ST
       await assertFails(env.unauthenticatedContext().storage().ref(PHOTO).getMetadata());
       for (const name of ["noEmail", "schoolUnverified", "subdomain", "otherSchool", "otherSchoolEdu", "external",
         "externalVerified", "lookalike", "lookalikePrefix"] as const) {
+        await assertFails(readProfile(ctx(name)));
+        await assertFails(readPhoto(ctx(name)));
+      }
+    });
+
+    it("#185 클레임이 지금 이메일과 같은 인증된 심사 계정만 읽는다", async () => {
+      for (const name of ["reviewer", "reviewerUpper"] as const) {
+        await assertSucceeds(readProfile(ctx(name)));
+        await assertSucceeds(readPhoto(ctx(name)));
+      }
+      // 미인증, 클레임과 다른 이메일(계정 이메일이 바뀐 경우), 별칭, 문자열이 아닌 클레임, 클레임 없는 같은 도메인은 거부
+      for (const name of ["reviewerUnverified", "reviewerOtherEmail", "reviewerAlias", "reviewerClaimNotString",
+        "externalVerified"] as const) {
         await assertFails(readProfile(ctx(name)));
         await assertFails(readPhoto(ctx(name)));
       }

@@ -46,7 +46,7 @@ SDK 버전은 현재 `app/build.gradle.kts` 설정 기준입니다. Android Stud
 | 매칭 | **`매칭 찾기` · `보낸 요청` · `받은 요청` · `완료된 매칭`** |
 | 시간표 | 수업 입력·수정, 주간 시간표, 공강 선택, 이미지 업로드/인식 결과 확인 |
 | 채팅 | **`전체` · `매칭됨` · `매칭종료`**, 1:1 대화, 답장 칩, 장소 추천, 채팅 옵션 |
-| 마이 | 프로필 조회·수정, 계정 관리, 차단 관련 메뉴 |
+| 마이 | 프로필 조회·수정, 계정 관리, 차단 관련 메뉴, 이용약관·개인정보처리방침(선택 창에서 공개 페이지 `/privacy`·`/terms`를 브라우저로 엶, `profile/LegalPages`), 오픈소스 라이선스 고지([`docs/BT-053.md`](./docs/BT-053.md)) |
 | 부가 | 알림, 후기, 신고 등은 연결된 설계·우선순위에 따라 개발 |
 
 **디자인 제약:** `일반 매칭`과 `즉석 매칭`을 **별도 탭/별도 기능으로 분리하지 않습니다**. 매칭 스위치 OFF, 선택 가능한 공강 없음, 검색 결과 없음은 각각 다른 상태로 처리하며, 특히 **결과 없음 전용 화면**을 구현합니다.
@@ -55,9 +55,11 @@ SDK 버전은 현재 `app/build.gradle.kts` 설정 기준입니다. Android Stud
 
 ### 3.1 학교 이메일 인증 및 프로필
 
+- #190 이메일 발송 전 동의 바텀시트·기기 내 동의 버전/시각 보관·알림 권한 사전 안내는 [`docs/PRIVACY-CONSENT-UI.md`](./docs/PRIVACY-CONSENT-UI.md)를 따릅니다. 같은 기기의 링크 복귀는 저장된 대기 이메일과 동의 기록을 함께 확인합니다. 동의 기록은 서버에 전송하지 않으며 기기 백업·이전에서 제외합니다. #186에서 병합한 [`가입 동의 고지`](./docs/SIGNUP-CONSENT.md)를 표시하고, 약관·방침 전문은 #191의 공통 `LegalPages`로 공개 페이지를 엽니다. 코드 병합과 Hosting 게시는 별도 단계입니다.
+
 - 인증 방식은 **Firebase 이메일 링크 인증**입니다. **6자리 인증번호 입력 방식으로 구현하지 않습니다.**
 - 메일의 로그인 링크는 `bintime-mobile.firebaseapp.com/__/auth/links`를 거쳐 앱으로 돌아옵니다. 자동 연결(App Links)에 필요한 `hosting/.well-known/assetlinks.json`(앱 서명 SHA-256 목록)과 지문 추가·게시 절차는 [`docs/APP-LINKS-86.md`](./docs/APP-LINKS-86.md)를 따릅니다.
-- 허용된 **학교 이메일 도메인만** 회원가입할 수 있습니다. 현재는 **국민대학교(`@kookmin.ac.kr`, 하위 도메인 제외)만** 허용합니다(2026-12-02 SM 결정). 서버는 Functions 설정 `ALLOWED_EMAIL_SUFFIXES=kookmin.ac.kr`로 판단하고, 앱 정규식과 Firestore·Storage Rules는 같은 값을 적어 두며 `schoolEmailRulesParity` 테스트가 네 곳의 일치를 확인합니다. 프로필 학과 검색은 국민대 공식 학부·학과 목록을 씁니다. 자세한 내용은 [`docs/KMU-ONLY.md`](./docs/KMU-ONLY.md)를 따릅니다.
+- 허용된 **학교 이메일 도메인만** 회원가입할 수 있습니다. 현재는 **국민대학교(`@kookmin.ac.kr`, 하위 도메인 제외)만** 허용합니다(2026-12-02 SM 결정). 서버는 Functions 설정 `ALLOWED_EMAIL_SUFFIXES=kookmin.ac.kr`로 판단하고, 앱 정규식과 Firestore·Storage Rules는 같은 값을 적어 두며 `schoolEmailRulesParity` 테스트가 네 곳의 일치를 확인합니다. 프로필 학과 검색은 국민대 공식 학부·학과 목록을 씁니다. 자세한 내용은 [`docs/KMU-ONLY.md`](./docs/KMU-ONLY.md)를 따릅니다. 원스토어 심사용 계정 하나만 예외로 허용하는 방법과 켜고 끄는 순서는 `docs/KMU-ONLY.md` 7장을 따릅니다(#185, 주소는 저장소에 두지 않음).
 - **검증된 이메일 1개당 계정 1개** 정책을 적용합니다. 클라이언트 화면 검증뿐 아니라 인증 흐름·서버에서도 중복 및 도메인 조건을 검증합니다.
 - 프로필은 닉네임, 학과/학년, 프로필 사진, 자기소개 및 선호 활동 태그 등의 설계 필드를 따릅니다. AI 자기소개·태그 추천은 보조 기능입니다.
 
@@ -161,7 +163,7 @@ userChatRooms/{uid}/{chatRoomId}: {..., chatReady, archived, hidden, linkedAt, b
 - `timetables/{uid}.freeCells`는 월~일 7개의 48비트 정수로 선택 원본을 보존합니다. 수업 변경은 `revision`을 증가시키고 공강 선택만 변경할 때는 유지합니다. `semester`는 없거나 null일 수 있습니다. `availability.slots`는 연속 칸을 병합한 60분 이상 구간이며, 서버는 원본 선택·수업·revision과 일치하는지 다시 검증합니다.
 - 매칭 검색은 `searchMatches()` Callable이 저장된 `matchSettings/{uid}`로 판정합니다. 지금 겹치는 공강, 없으면 가장 가까운 미래 공강 **하나**를 기준으로 양측 ON·검색자가 고른 최소 겹침·목적·차단을 확인하고, 상대 UID(`candidateId`)와 겹침 시간·목적만 돌려줍니다. 후보마다 그 시간에 여는 검증된 교내 장소 하나와 개수(`placeName`·`placeCount`)도 붙이며, AI를 쓰지 않고 두 사람의 수업 건물도 쓰지 않습니다(프로필 상세에 "추천 장소: ○○ 외 N곳"). 이름·사진은 앱이 `publicProfiles`에서 읽습니다. 상세 계약은 [`docs/BT-017.md`](./docs/BT-017.md)를 따릅니다.
 - AI 매칭률(BT-027)은 검색 서버가 조건을 통과한 상위 5명에게만 Gemini 점수·추천 이유를 붙이고, 실패하면 점수 없이 결과를 돌려줍니다. 자기소개의 연락처(이메일·전화번호·링크)는 지우고 보냅니다. 앱은 Gemini를 직접 부르지 않습니다. 상세는 [`docs/BT-027.md`](./docs/BT-027.md)를 따릅니다.
-- AI 추천순(BT-028)은 점수가 붙은 후보를 점수 높은 순으로 앞에 두고, 같은 입력이면 24시간 동안 서버 전용 `matchScores` 캐시를 써서 Gemini를 다시 부르지 않습니다. 상세는 [`docs/BT-028.md`](./docs/BT-028.md)를 따릅니다.
+- AI 추천순(BT-028)은 점수가 붙은 후보를 점수 높은 순으로 앞에 두고, 같은 입력이면 24시간 동안 서버 전용 `matchScores` 캐시를 써서 Gemini를 다시 부르지 않습니다. 만료된 캐시는 Firestore TTL(`expiresAt`, `firestore.indexes.json`)로 자동 삭제됩니다(즉시 삭제는 아님). 상세는 [`docs/BT-028.md`](./docs/BT-028.md)를 따릅니다.
 - AI 평가 품질·비용(BT-049)은 점수 기준·예시를 프롬프트에 고정하고, 입력에 근거가 없는 추천 이유는 서버가 빼며, 같은 평가가 동시에 오거나 앱이 같은 조건으로 검색을 겹쳐 부르면 Gemini를 한 번만 부릅니다. 상세는 [`docs/BT-049.md`](./docs/BT-049.md)를 따릅니다.
 - 요청 생성 입력은 `{candidateId, clientRequestId}`이며 `candidateId`는 상대 UID, `clientRequestId`는 재시도 동안 유지하는 UUID입니다. 서버는 검색자가 선택한 최소 겹침, 프로필 완료·공개 프로필 존재, 차단·확정 매칭 충돌을 확인한 뒤 시간·목적 스냅샷을 정합니다. 상세 계약은 [`docs/BT-019.md`](./docs/BT-019.md)를 따릅니다.
 - 요청 정책은 보낸 대기 3개·받은 대기 5개, 직접 취소 후 모든 상대에 신규 신청 60초 제한, 역방향 대기 요청 차단입니다. 기존 초과 요청은 보존합니다. 실제 수락·거절은 `respondToMatchRequest({requestId, action})`로 처리하며 수락과 확정 매칭 생성을 같은 트랜잭션으로 보호합니다. 상세는 [`docs/BT-031.md`](./docs/BT-031.md)를 따릅니다.
@@ -176,7 +178,7 @@ userChatRooms/{uid}/{chatRoomId}: {..., chatReady, archived, hidden, linkedAt, b
 - RTDB 채팅(`chatRooms`, `userChatRooms`)의 접근 규칙은 `database.rules.json`(BT-021)입니다. 메시지는 방 멤버만 읽고 새로 쓸 수 있으며(`senderId === auth.uid`, 서버 시각, 본문 1~1000자, 수정·삭제 금지), 멤버·목록·나가기 상태는 서버만 씁니다. 자세한 계약과 에뮬레이터 사용법은 [`docs/BT-021.md`](./docs/BT-021.md)를 참고합니다.
 - `control`은 서버 전용 읽기·쓰기이며 Rules가 `writable/archived`로 전송을 판정합니다. 앱은 본인의 `userChatRooms.chatReady/archived`와 현재 참여자용 `chatRoomLinks`를 표시 상태로 사용합니다. 매칭이 ENDED여도 보관되지 않은 준비된 방은 계속 전송할 수 있습니다.
 - 차단(BT-046)은 `blockUser`/`unblockUser({targetUid})` Callable만 씁니다. 차단 기록 `users/{uid}/blockedUsers/{blockedUid}`는 본인만 읽고, 검색·요청 생성·수락은 양방향 차단 쌍을 제외합니다. 차단 시 두 사람 사이 대기 요청을 일반 거절·취소와 똑같이 정리하고(상대에게 차단 사실 비공개), 기존 채팅은 기록을 유지한 채 서버 전용 `chatRooms/{roomId}/blocks`로 새 메시지만 막습니다. 상세는 [`docs/BT-046.md`](./docs/BT-046.md)를 따릅니다.
-- 신고(BT-051)는 `submitReport` Callable만 저장하며, `reports` 기록은 신고자·대상을 포함한 일반 사용자에게 공개하지 않습니다. 같은 매칭은 한 번만 신고할 수 있고, '함께 차단'을 고르면 신고 뒤 차단까지 합니다. 신고 처리는 앱 화면 없이 담당자 전용 도구로 `SUBMITTED → RESOLVED/DISMISSED`를 기록하고, 처리 완료 1년 뒤 정리합니다(처리 전 신고는 보존, 정리 작업은 운영 미활성, #178). 탈퇴 처리 기록은 후기·채팅의 탈퇴 표시로도 쓰여 보완 전까지 지우지 않습니다. 상세는 [`docs/BT-051.md`](./docs/BT-051.md)를 따릅니다.
+- 신고(BT-051)는 `submitReport` Callable만 저장하며, `reports` 기록은 신고자·대상을 포함한 일반 사용자에게 공개하지 않습니다. 같은 매칭은 한 번만 신고할 수 있고, '함께 차단'을 고르면 신고 뒤 차단까지 합니다. 신고 처리는 앱 화면 없이 담당자 전용 도구로 `SUBMITTED → RESOLVED/DISMISSED`를 기록하고, 처리 완료 1년 뒤 정리합니다(처리 전 신고는 보존, 정리 작업은 운영 미활성, #178). 탈퇴 처리 기록은 후기·채팅의 탈퇴 표시로도 쓰여, 1년 뒤 지우지 않고 "탈퇴함" 표시만 남긴 최소 기록으로 줄입니다(#182). 상세는 [`docs/BT-051.md`](./docs/BT-051.md)를 따릅니다.
 - 회원 탈퇴(BT-045)는 `deleteAccount()` Callable이 처리합니다. 내 프로필·시간표·공강·설정·사진 등 개인 데이터를 삭제하고 대기 요청·진행 매칭을 정리한 뒤 채팅방에서 나가며, 마지막에 Auth 계정을 지웁니다. 상대에게 남는 요청·매칭 기록과 메시지는 UID만 남겨 보존합니다. 같은 학교 이메일로 다시 가입하면 새 계정입니다. 상세는 [`docs/BT-045.md`](./docs/BT-045.md)를 따릅니다.
 
 더 구체적인 역할별 데이터·상태 변경 경계 및 AI 에이전트 작업 규칙은 [`AGENTS.md`](./AGENTS.md)를 참고하세요.
