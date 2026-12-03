@@ -84,16 +84,40 @@
 - 앱 빌드 값은 형식이 이상하면 빌드를 멈춘다(조용히 꺼지지 않게).
 - 커밋 값이 비어 있는지는 `functions/test/schoolEmailRulesParity.test.ts`가 검사한다(`.env.*`의 `ALLOWED_TEST_EMAILS`, `app/build.gradle.kts`에 주소 없음, 두 Rules의 `isReviewer()` 동일).
 
-**켜는 순서** (Rules·Functions 배포는 관리자 승인)
-1. Rules(이 변경)·Functions(#187)를 develop 일괄 배포에 포함한다. 이때는 값이 비어 있어 동작 변화가 없다.
-2. 배포 담당(E)이 로컬 `.env.bintime-mobile`에 `ALLOWED_TEST_EMAILS=<심사 주소>`를 넣어 Callable을 다시 배포한다(커밋하지 않음).
-3. 심사용 APK: `local.properties`에 `bintime.reviewTestEmail=<심사 주소>`를 넣고 release를 빌드한다. 빌드 뒤 값을 지운다.
-4. 팀이 심사용 APK로 그 주소로 **한 번 로그인만** 해서 Auth 계정을 만든다. 클레임 전에는 공개 프로필·사진 읽기(`isSchoolUser()`)가 거부되므로 프로필·시간표 준비는 6번에서 한다.
-5. E의 관리자 스크립트로 그 계정에만 클레임 `bintimeReviewer=<심사 주소 소문자>`를 붙인다(계정이 없으면 `USER_NOT_FOUND`, 이메일 인증 전이면 `NOT_VERIFIED`).
-6. 앱에서 로그아웃 뒤 다시 로그인해 새 토큰에 클레임을 받는다(그대로 두면 최대 1시간 뒤 반영). 그다음 프로필·시간표를 만들고, 심사자가 바로 기능을 볼 수 있게 데모 상대 계정과 매칭도 준비한다.
-7. 확인: AI 호출(서버 판정)과 상대 프로필·사진 보기(Rules 판정)가 되는지, 국민대 계정이 그대로 되는지 본다.
+**`ALLOWED_TEST_EMAILS`를 읽는 배포 함수 (21개)**: 환경 변수는 함수마다 배포할 때 들어가므로, 켜고 끌 때 아래 함수를 모두 다시 배포한다. 공통 검사(`checkSchoolEmail`)를 부르는 파일 수(11개)와 배포 함수 수는 다르다(한 파일이 여러 함수를 만든다).
 
-**끄는 순서**: 클레임 떼기(이미 받은 토큰은 최대 1시간 유효) → `ALLOWED_TEST_EMAILS` 비우고 Callable 재배포 → 다음 앱 업데이트는 값 없이 빌드. 업데이트 심사 때마다 다시 필요하면 같은 순서로 켠다.
+| 영역 | 함수 |
+|---|---|
+| AI (E) | `aiPing`, `analyzeTimetable`, `generateProfile`, `recommendPlace`, `suggestChatReplies` |
+| 매칭 (A) | `searchMatches` |
+| 요청·매칭 (D) | `createMatchRequest`, `cancelMatchRequest`, `respondToMatchRequest`, `endMatch` |
+| 알림 (D) | `registerNotificationDevice`, `updateNotificationSettings`, `requestPopupPolicy` |
+| 채팅 (E) | `ensureMatchChat`, `leaveChatRoom` |
+| 후기 (E) | `submitReview`, `getMatchReview` |
+| 차단·신고·탈퇴 (B) | `blockUser`, `unblockUser`, `submitReport`, `deleteAccount` |
+
+```bash
+firebase deploy --project bintime-mobile --only functions:aiPing,functions:analyzeTimetable,functions:generateProfile,functions:recommendPlace,functions:suggestChatReplies,functions:searchMatches,functions:createMatchRequest,functions:cancelMatchRequest,functions:respondToMatchRequest,functions:endMatch,functions:registerNotificationDevice,functions:updateNotificationSettings,functions:requestPopupPolicy,functions:ensureMatchChat,functions:leaveChatRoom,functions:submitReview,functions:getMatchReview,functions:blockUser,functions:unblockUser,functions:submitReport,functions:deleteAccount
+```
+
+배포 전에 `grep -rl checkSchoolEmail functions/src`와 `functions/src/index.ts`로 목록이 그대로인지 다시 확인하고, 배포 뒤 `firebase functions:list --project bintime-mobile`로 21개가 모두 새로 배포됐는지 본다. 새 Callable이 공통 검사를 쓰게 되면 이 표에 더한다.
+
+**켜는 순서** (Rules·Functions 배포·클레임 부여는 관리자 승인)
+1. Rules(이 변경)·Functions(#187)를 develop 일괄 배포에 포함한다. 이때는 값이 비어 있어 동작 변화가 없다.
+2. 배포 담당(E)이 로컬 `.env.bintime-mobile`에 `ALLOWED_TEST_EMAILS=<심사 주소>`를 넣고 위 21개 함수를 배포한다.
+3. **배포 직후 `.env.bintime-mobile`의 `ALLOWED_TEST_EMAILS`를 빈 값으로 되돌리고, `git diff`·`git status`로 주소가 남지 않았는지 확인한다(커밋 금지).** 이 파일은 커밋되는 파일이라, 잊으면 push 뒤에야 parity 테스트가 잡는다. 배포된 함수에는 값이 그대로 남는다.
+4. 심사용 APK: `local.properties`에 `bintime.reviewTestEmail=<심사 주소>`를 넣고 release를 빌드한다. 빌드 뒤 값을 지운다.
+5. 팀이 심사용 APK로 그 주소로 **한 번 로그인만** 해서 Auth 계정을 만든다. 클레임 전에는 공개 프로필·사진 읽기(`isSchoolUser()`)가 거부되므로 프로필·시간표 준비는 7번에서 한다.
+6. 클레임 도구 `functions/scripts/reviewer-claim.mjs --grant`(#194, 사용법은 파일 머리 주석)로 그 계정에만 클레임 `bintimeReviewer=<심사 주소 소문자>`를 붙인다. 셸 `ALLOWED_TEST_EMAILS`에 2번과 같은 값이 있어야 하고, 계정이 없으면 `USER_NOT_FOUND`, 이메일 인증 전이면 `NOT_VERIFIED`. 실행 뒤 셸 기록의 주소를 지운다.
+7. 앱에서 로그아웃 뒤 다시 로그인해 새 토큰에 클레임을 받는다(그대로 두면 최대 1시간 뒤 반영). 그다음 프로필·시간표를 만들고, 심사자가 바로 기능을 볼 수 있게 데모 상대 계정과 매칭도 준비한다.
+8. 확인: AI 호출(서버 판정)과 상대 프로필·사진 보기(Rules 판정)가 되는지, 국민대 계정이 그대로 되는지 본다.
+
+**끄는 순서** (업데이트 심사 때마다 다시 필요하면 켜는 순서를 반복한다)
+1. 심사 계정을 더 쓰지 않으면 **먼저 앱에서 탈퇴**한다. `deleteAccount`도 학교 이메일 검사를 하므로 예외를 끈 뒤에는 앱에서 탈퇴할 수 없다(그때는 관리자 승인 뒤 콘솔에서 지워야 하고, 탈퇴 처리처럼 데이터가 정리되지 않는다). 다음 심사에 다시 쓸 계정이면 남겨 둔다.
+2. `reviewer-claim.mjs --revoke`로 클레임을 떼고 refresh token을 취소한다. 이미 받은 ID 토큰은 Rules에서 최대 1시간 유효하다. revoke는 클레임이 없어도 토큰을 취소하므로, **실행 전 `--email` 주소가 심사 주소인지 다시 확인한다**(틀리면 다른 계정이 로그아웃된다).
+3. `ALLOWED_TEST_EMAILS`를 비운 채 위 21개 함수를 다시 배포하고 `functions:list`로 확인한다.
+4. 다음 앱 업데이트는 `bintime.reviewTestEmail` 없이 빌드한다.
+5. 확인: 1시간 뒤(또는 재로그인 뒤) 같은 계정의 AI 호출·상대 프로필 읽기가 거부되는지 본다(계정을 남긴 경우).
 
 **알려진 점**: 심사용 APK에는 그 주소 문자열이 들어간다(비밀번호는 아님). 승인된 APK가 그대로 배포되므로 다음 업데이트에서 값을 빼는 것을 잊지 않는다.
 
