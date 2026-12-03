@@ -10,7 +10,6 @@
     <string name="consent_section_hint">BIN TIME을 시작하려면 아래 내용에 동의해 주세요.</string>
     <string name="consent_send">동의하고 인증 링크 발송</string>
     <string name="consent_verify">동의하고 인증 완료</string>
-    <string name="consent_transfer">AI 기능과 데이터 저장을 위해 일부 정보가 Google(Gemini API·Firebase)을 통해 미국·싱가포르 등 국외에서 처리됩니다. 자세한 내용은 개인정보처리방침 5장을 확인해 주세요.</string>
     <string name="consent_save_failed">동의 내역을 저장하지 못했어요. 다시 시도해 주세요.</string>
     <string name="notification_permission_title">알림을 받아보세요</string>
     <string name="notification_permission_message">선택 접근 권한: 알림\n매칭·채팅·공강·후기 소식을 알려드려요.\n\n허용하지 않아도 앱을 이용할 수 있고,\n기기 설정에서 언제든 바꿀 수 있어요.</string>

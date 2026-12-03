@@ -6,7 +6,7 @@
 - 만 18세 이상 국민대 재학생 확인, 이용약관, 개인정보 수집·이용은 기본 미선택. 모두 동의는 맨 아래이며 전체 선택·해제·부분 선택을 반영한다.
 - 시트 배경·핸들·타이포는 공통 `sheet_match_selection`을 재사용한다. 내용 높이, 최대 화면 85%, 긴 내용 스크롤. 닫기 버튼 없이 드래그·뒤로·바깥 터치로 닫으면 발송하지 않는다.
 - 항목 자체 start padding 20dp, 행 좌우 12dp, 최소 높이 48dp, 전체 동의 위 8dp, 주요 버튼 위 16dp.
-- #186 `docs/SIGNUP-CONSENT.md`의 문구와 AI 국외 처리 안내를 반영했다. 최신 사용자 결정에 따라 별도 고지 요약과 기기 저장 안내 문구는 화면에서 생략하고, 고지는 `>`의 전체 처리방침에서 확인한다. 기기 저장 동작은 유지한다. 최신 사용자 결정인 모두 동의 하단 배치와 발송 전 전체 회원 동의가 #186 초안의 배치/신규 회원 설명보다 우선한다.
+- #186 `docs/SIGNUP-CONSENT.md`의 문구를 반영했다. 최신 사용자 결정에 따라 별도 고지 요약·AI 국외 처리·기기 저장 안내 문구는 화면에서 생략하고, 고지는 `>`의 전체 처리방침에서 확인한다. 기기 저장 동작은 유지한다. 최신 사용자 결정인 모두 동의 하단 배치와 발송 전 전체 회원 동의가 #186 초안의 배치/신규 회원 설명보다 우선한다.
 - 전문 보기는 #191 `LegalPages.open`을 재사용해 `https://bintime-mobile.web.app/privacy`, `/terms`를 연다. 전문을 열어도 체크하지 않는다. 목업 상세 시트와 문구는 제거했다.
 - `LegalPages.java`와 `strings_profile.xml`의 legal_* 항목은 #191 원본을 그대로 선반영했다. 마이페이지 메뉴 변경은 가져오지 않았다. #191 병합 때 동일 구현을 유지하고 중복 클래스를 만들지 않는다.
 
@@ -35,7 +35,7 @@
 
 - `gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest --tests 'com.team4.bintime.auth.*' :app:lintDebug`
 - Pixel 10 Mock `PrivacyConsentDeviceTest`: 발송 전 미동의·닫기 미발송·전체/부분 선택·회전·대상 변경·확인 후 발송, Bundle 없는 새 Activity의 링크 자동 인증과 이메일 기록 불일치 검증.
-- [시트 화면](./images/privacy-consent/consent-sheet.png)은 리뷰 반영 후 Pixel 10 Mock 증거다. 별도 고지 요약과 기기 저장 문구를 제거하고 전문 링크·국외 처리 안내를 유지한다.
+- [시트 화면](./images/privacy-consent/consent-sheet.png)은 리뷰 반영 후 Pixel 10 Mock 증거다. 체크 항목·전문 링크·모두 동의·발송 버튼만 표시한다. 고지 요약·AI 국외 처리·기기 저장 설명은 전문에서 확인한다.
 - 리뷰 수정 검증: Android 빌드·lint·인증 JVM 39건, Pixel 10 Mock 회귀 4건 통과. 새 Activity 링크 자동 인증과 대기 이메일/기록 불일치 시 동의 재요청을 확인했다. OS가 프로세스를 실제로 종료한 상황·실제 이메일·공개 페이지 본문은 검증하지 않았다.
 - #186 병합 후 추가 검증: Android debug·계측 APK 빌드/lint, Pixel 10 Mock 5건, `functions/test/legalPages.test.ts` 9건 통과. 전문 보기의 HTTPS 브라우저 액션은 instrumentation monitor로 가로채 운영 네트워크 없이 확인했고, 열람 시 미체크 상태를 유지한다. 실제 공개 페이지는 별도 GET으로 404를 확인했으므로 정상 열람 완료로 보고하지 않는다.
 - 실제 실행 결과와 미실행 항목은 완료 보고에 구분한다. 운영 Firebase·실제 메일·FCM·배포는 수행하지 않는다.
