@@ -71,17 +71,8 @@
             android:contentDescription="@string/consent_details" />
     </LinearLayout>
 
-    <TextView android:id="@+id/consentNoticeToggle" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:minHeight="48dp" android:gravity="center_vertical" android:paddingHorizontal="12dp"
-        android:text="@string/consent_notice_toggle" android:textColor="@color/action_primary"
-        android:textAppearance="@style/TextAppearance.BinTime.BodyS" android:background="?attr/selectableItemBackground" />
-    <TextView android:id="@+id/consentNotice" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:padding="12dp" android:text="@string/consent_notice" android:visibility="gone"
-        android:textAppearance="@style/TextAppearance.BinTime.BodyS" android:textColor="@color/text_secondary" />
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="12dp"
         android:text="@string/consent_transfer" android:textAppearance="@style/TextAppearance.BinTime.BodyS" android:textColor="@color/text_secondary" />
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="12dp"
-        android:text="@string/consent_local_record" android:textAppearance="@style/TextAppearance.BinTime.BodyS" android:textColor="@color/text_tertiary" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="8dp" android:background="@drawable/bg_consent_all"
         android:paddingHorizontal="12dp" android:orientation="vertical">

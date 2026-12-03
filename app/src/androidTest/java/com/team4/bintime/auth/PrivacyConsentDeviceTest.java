@@ -33,10 +33,7 @@ public class PrivacyConsentDeviceTest {
                 assertFalse(v.findViewById(R.id.consentConfirm).isEnabled());
                 ((MaterialCheckBox) v.findViewById(R.id.consentAge)).setChecked(true);
                 assertEquals(MaterialCheckBox.STATE_INDETERMINATE, ((MaterialCheckBox) v.findViewById(R.id.consentAll)).getCheckedState());
-                v.findViewById(R.id.consentNoticeToggle).performClick();
-                assertEquals(View.VISIBLE, v.findViewById(R.id.consentNotice).getVisibility());
                 assertFalse(((MaterialCheckBox) v.findViewById(R.id.privacyConsent)).isChecked());
-                v.findViewById(R.id.consentNoticeToggle).performClick();
             });
             scenario.onActivity(a -> {
                 AuthConsentSheet s = sheet(a);
