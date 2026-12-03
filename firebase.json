@@ -1,6 +1,7 @@
 {
   "hosting": {
     "public": "hosting",
+    "trailingSlash": false,
     "headers": [
       {
         "source": "/.well-known/assetlinks.json",

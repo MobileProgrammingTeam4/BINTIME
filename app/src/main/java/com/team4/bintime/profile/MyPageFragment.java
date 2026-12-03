@@ -18,6 +18,7 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 
+import com.google.android.gms.oss.licenses.OssLicensesMenuActivity;
 import com.google.android.material.chip.ChipGroup;
 import com.team4.bintime.R;
 import com.team4.bintime.auth.AuthRepositories;
@@ -199,6 +200,12 @@ public class MyPageFragment extends Fragment {
         // 5. 이용약관 및 개인정보 처리방침: 두 문서 중 하나를 골라 공개 페이지(#186 Hosting)를 브라우저로 연다.
         root.findViewById(R.id.menuTerms).setOnClickListener(v ->
                 LegalPagesDialog.show(getChildFragmentManager()));
+
+        // 5-1. 오픈소스 라이선스 (BT-053): 빌드 때 oss-licenses 플러그인이 모은 의존성 라이선스 목록
+        root.findViewById(R.id.menuLicenses).setOnClickListener(v -> {
+            OssLicensesMenuActivity.setActivityTitle(getString(R.string.my_menu_licenses));
+            startActivity(new Intent(requireContext(), OssLicensesMenuActivity.class));
+        });
 
         // 6. 로그아웃
         root.findViewById(R.id.menuLogout).setOnClickListener(v -> showLogoutDialog());
